@@ -32,6 +32,7 @@ from Nucleos_Positronicos.Nucleo_de_Rutinas_AI.world_graph import (
 from Nucleos_Positronicos.Nucleo_de_Rutinas_AI.fomt_map_names import (
     get_map_header_id_for_event_map, unpack_fomt_map_id, CANONICAL_MAP_INFO
 )
+from Consola_de_Comando.i18n import t as _t
 
 
 class MacroMapImageManager:
@@ -160,7 +161,7 @@ class WarpPinItem(QGraphicsEllipseItem):
 
         self.setBrush(QBrush(QColor("#00E5FF")))
         self.setPen(QPen(QColor("#FFFFFF"), 2))
-        self.setToolTip(f" {warp.name}\nID: {warp.warp_id} | Coords: ({warp.x}, {warp.y})")
+        self.setToolTip(f"{warp.name}\nID: {warp.warp_id} | Coords: ({warp.x}, {warp.y})")
 
     def hoverEnterEvent(self, event):
         self.setBrush(QBrush(QColor("#FFD600")))
@@ -919,10 +920,15 @@ class MacroMapView(QGraphicsView):
                                          new_conn.to_map_id, new_conn.to_warp_id)
 
             QMessageBox.information(
-                self, "Warp Conectado",
-                f"✅ Conexión establecida:\n"
-                f"[{src.parent_node.node.name}] ({src.warp.name}) ⟷\n"
-                f"[{dst.parent_node.node.name}] ({dst.warp.name})"
+                self,
+                _t("rmap_warp_title"),
+                _t(
+                    "rmap_warp_msg",
+                    src_map=src.parent_node.node.name,
+                    src_warp=src.warp.name,
+                    dst_map=dst.parent_node.node.name,
+                    dst_warp=dst.warp.name,
+                ),
             )
 
     def set_active_npc_route(self, waypoints: List[dict]):

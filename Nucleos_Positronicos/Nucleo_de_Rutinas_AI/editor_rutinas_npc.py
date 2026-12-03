@@ -33,7 +33,8 @@ from Nucleos_Positronicos.Nucleo_de_Rutinas_AI.world_graph import (
     DIR_DOWN, DIR_UP, DIR_LEFT, DIR_RIGHT, DIR_FACE
 )
 from Nucleos_Positronicos.Nucleo_de_Rutinas_AI.macro_map_view import MacroMapView
-from Consola_de_Comando.i18n import tr
+from Consola_de_Comando.i18n import active_lang, t as _t, tr
+from Consola_de_Comando.themes import color, style
 from Nucleos_Positronicos.Nucleo_de_Rutinas_AI.routine_codec import (
     RoutineCodec, NPCData, NPCSchedule, RoutineWaypoint, NPC_NAMES, NPC_COUNT
 )
@@ -59,62 +60,65 @@ class FloatingInspector(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent, Qt.WindowType.Tool | Qt.WindowType.WindowCloseButtonHint)
         self.setObjectName("floating_inspector")
-        self.setWindowTitle(" Inspector de Nodos & Rutas AWSD")
+        self.setWindowTitle(_t("rut_inspector_title"))
         self.setFixedWidth(340)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self._user_moved = False
         self._drag_pos = None
 
-        self.setStyleSheet("""
-            QWidget#floating_inspector {
-                background-color: #161B22;
-                border: 1px solid #30363D;
+        style(
+            self,
+            """
+            QWidget#floating_inspector {{
+                background-color: {surface};
+                border: 1px solid {border};
                 border-radius: 8px;
-            }
-            QLabel {
-                color: #C9D1D9;
+            }}
+            QLabel {{
+                color: {text};
                 font-size: 11px;
-            }
-            QSpinBox, QComboBox {
-                background-color: #0D1117;
-                color: #F0F6FC;
-                border: 1px solid #30363D;
+            }}
+            QSpinBox, QComboBox {{
+                background-color: {bg};
+                color: {text};
+                border: 1px solid {border};
                 border-radius: 4px;
                 padding: 3px 6px;
                 font-size: 11px;
                 font-weight: bold;
-            }
-            QSpinBox:focus, QComboBox:focus {
-                border-color: #58A6FF;
-            }
-            QPushButton {
-                background-color: #21262D;
-                color: #C9D1D9;
-                border: 1px solid #30363D;
+            }}
+            QSpinBox:focus, QComboBox:focus {{
+                border-color: {accent};
+            }}
+            QPushButton {{
+                background-color: {surface_alt};
+                color: {text};
+                border: 1px solid {border};
                 border-radius: 4px;
                 padding: 4px 8px;
                 font-size: 11px;
                 font-weight: bold;
-            }
-            QPushButton:hover {
-                background-color: #30363D;
-                color: #FFFFFF;
-            }
-            QRadioButton {
-                color: #C9D1D9;
+            }}
+            QPushButton:hover {{
+                background-color: {border};
+                color: {accent};
+            }}
+            QRadioButton {{
+                color: {text};
                 font-size: 11px;
                 font-weight: bold;
-            }
-            QRadioButton::indicator {
+            }}
+            QRadioButton::indicator {{
                 width: 13px;
                 height: 13px;
-            }
-            QRadioButton::indicator:checked {
-                background-color: #58A6FF;
-                border: 2px solid #FFFFFF;
+            }}
+            QRadioButton::indicator:checked {{
+                background-color: {accent};
+                border: 2px solid {on_accent};
                 border-radius: 6px;
-            }
-        """)
+            }}
+        """,
+        )
 
     def mousePressEvent(self, event: QMouseEvent):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -151,8 +155,8 @@ class EditorRutinasNPCWidget(QWidget):
     def __init__(self, project=None, parent=None):
         super().__init__(parent)
         self.project = project
-        self.lang = getattr(parent, 'current_lang', 'es') if parent else 'es'
-        self.setWindowTitle(tr("rt_title", self.lang))
+        self.lang = getattr(parent, 'current_lang', None) or active_lang()
+        self.setWindowTitle(tr("rut_window_title", self.lang))
         self.resize(1380, 880)
 
         # Rutas de persistencia de topología
@@ -191,8 +195,8 @@ class EditorRutinasNPCWidget(QWidget):
         left_layout.setSpacing(8)
 
         # 1. Selector de Modo: Por NPC vs Por Mapa
-        mode_group = QGroupBox("Modo" if self.lang == "es" else "Mode")
-        mode_layout = QHBoxLayout(mode_group)
+        self.mode_group = QGroupBox(tr("rut_grp_mode", self.lang))
+        mode_layout = QHBoxLayout(self.mode_group)
         self.rb_by_npc = QRadioButton(tr("rt_view_by_npc", self.lang))
         self.rb_by_map = QRadioButton(tr("rt_view_by_map", self.lang))
         self.rb_by_npc.setChecked(True)
@@ -204,10 +208,10 @@ class EditorRutinasNPCWidget(QWidget):
 
         mode_layout.addWidget(self.rb_by_npc)
         mode_layout.addWidget(self.rb_by_map)
-        left_layout.addWidget(mode_group)
+        left_layout.addWidget(self.mode_group)
 
         # 2. Contenedor de Selectores (NPC / Mapa según el modo)
-        self.sel_group = QGroupBox("Filtro" if self.lang == "es" else "Filter")
+        self.sel_group = QGroupBox(tr("rut_grp_filter", self.lang))
         self.sel_form = QFormLayout(self.sel_group)
 
         # Fila NPC
@@ -218,7 +222,7 @@ class EditorRutinasNPCWidget(QWidget):
         self.combo_npc.currentIndexChanged.connect(self._on_npc_changed)
         self.btn_add_npc = QPushButton("+")
         self.btn_add_npc.setFixedWidth(28)
-        self.btn_add_npc.setToolTip("Crear nuevo NPC clonando evaluador de un NPC existente")
+        self.btn_add_npc.setToolTip(tr("rut_add_npc_tip", self.lang))
         self.btn_add_npc.clicked.connect(self._on_add_npc_clicked)
         npc_row_w = QWidget()
         npc_row_l = QHBoxLayout(npc_row_w)
@@ -235,7 +239,7 @@ class EditorRutinasNPCWidget(QWidget):
         self.combo_schedule.currentIndexChanged.connect(self._on_schedule_changed)
         self.btn_add_schedule = QPushButton("+")
         self.btn_add_schedule.setFixedWidth(28)
-        self.btn_add_schedule.setToolTip("Agregar nueva rutina/horario al NPC actual")
+        self.btn_add_schedule.setToolTip(tr("rut_add_sched_tip", self.lang))
         self.btn_add_schedule.clicked.connect(self._on_add_schedule_clicked)
         sched_row_w = QWidget()
         sched_row_l = QHBoxLayout(sched_row_w)
@@ -258,38 +262,41 @@ class EditorRutinasNPCWidget(QWidget):
 
         # 2.1 Tarjeta Informativa de Condiciones de Activación
         self.cond_group = QGroupBox(tr("rt_cond_group", lang))
-        self.cond_group.setStyleSheet("""
-            QGroupBox {
+        style(
+            self.cond_group,
+            """
+            QGroupBox {{
                 font-weight: bold;
-                color: #58A6FF;
-                border: 1px solid #30363D;
+                color: {accent};
+                border: 1px solid {border};
                 border-radius: 6px;
                 margin-top: 4px;
                 padding-top: 8px;
-                background-color: #0D1117;
-            }
-            QGroupBox::title {
+                background-color: {bg};
+            }}
+            QGroupBox::title {{
                 subcontrol-origin: margin;
                 left: 8px;
                 padding: 0 4px;
-            }
-        """)
+            }}
+        """,
+        )
         cond_layout = QVBoxLayout(self.cond_group)
         cond_layout.setContentsMargins(10, 6, 10, 8)
         cond_layout.setSpacing(3)
 
-        self.lbl_cond_badge = QLabel(f"{tr('rt_weather', lang)}: Soleado | {tr('rt_days', lang)}: Lun-Sáb")
-        self.lbl_cond_badge.setStyleSheet("font-weight: bold; color: #58A6FF; font-size: 11px;")
+        self.lbl_cond_badge = QLabel(tr("rut_cond_badge_default", lang))
+        style(self.lbl_cond_badge, "QLabel {{ font-weight: bold; color: {accent}; font-size: 11px; }}")
 
         self.lbl_cond_name = QLabel(tr("rt_main_schedule", lang))
-        self.lbl_cond_name.setStyleSheet("font-size: 12px; font-weight: bold; color: #FFFFFF;")
+        style(self.lbl_cond_name, "QLabel {{ font-size: 12px; font-weight: bold; color: {text}; }}")
 
         self.lbl_cond_desc = QLabel(tr("rt_cond_eval_rom", lang))
         self.lbl_cond_desc.setWordWrap(True)
-        self.lbl_cond_desc.setStyleSheet("color: #8B949E; font-size: 10px;")
+        style(self.lbl_cond_desc, "QLabel {{ color: {muted}; font-size: 10px; }}")
 
-        self.lbl_cond_loc = QLabel(f" {tr('rt_zone_unknown', lang)}")
-        self.lbl_cond_loc.setStyleSheet("color: #3FB950; font-size: 10px; font-weight: bold;")
+        self.lbl_cond_loc = QLabel(tr("rt_zone_unknown", lang))
+        style(self.lbl_cond_loc, "QLabel {{ color: {success}; font-size: 10px; font-weight: bold; }}")
 
         cond_layout.addWidget(self.lbl_cond_badge)
         cond_layout.addWidget(self.lbl_cond_name)
@@ -300,27 +307,30 @@ class EditorRutinasNPCWidget(QWidget):
         self.btn_toggle_cond_edit = QPushButton(tr("cond_toggle_edit", lang))
         self.btn_toggle_cond_edit.setCheckable(True)
         self.btn_toggle_cond_edit.setChecked(False)
-        self.btn_toggle_cond_edit.setStyleSheet("""
-            QPushButton {
-                background-color: #21262D;
-                color: #C9D1D9;
-                border: 1px solid #30363D;
+        style(
+            self.btn_toggle_cond_edit,
+            """
+            QPushButton {{
+                background-color: {surface_alt};
+                color: {text};
+                border: 1px solid {border};
                 border-radius: 4px;
                 padding: 4px 8px;
                 font-size: 10px;
                 font-weight: bold;
                 margin-top: 4px;
-            }
-            QPushButton:hover {
-                background-color: #30363D;
-                color: #58A6FF;
-            }
-            QPushButton:checked {
-                background-color: #1F6FEB;
-                color: #FFFFFF;
-                border-color: #58A6FF;
-            }
-        """)
+            }}
+            QPushButton:hover {{
+                background-color: {border};
+                color: {accent};
+            }}
+            QPushButton:checked {{
+                background-color: {accent};
+                color: {on_accent};
+                border-color: {accent};
+            }}
+        """,
+        )
         self.btn_toggle_cond_edit.toggled.connect(self._on_toggle_cond_edit)
         cond_layout.addWidget(self.btn_toggle_cond_edit)
 
@@ -331,35 +341,37 @@ class EditorRutinasNPCWidget(QWidget):
         edit_form.setContentsMargins(0, 4, 0, 0)
         edit_form.setSpacing(4)
 
+        muted_label_qss = "QLabel {{ color: {muted}; font-size: 10px; }}"
+
         # Clima
         self.lbl_edit_weather = QLabel(tr("cond_edit_weather", lang) + ":")
-        self.lbl_edit_weather.setStyleSheet("color: #8B949E; font-size: 10px;")
+        style(self.lbl_edit_weather, muted_label_qss)
         self.edit_cond_weather = QComboBox()
         edit_form.addRow(self.lbl_edit_weather, self.edit_cond_weather)
 
         # Temporada
         self.lbl_edit_season = QLabel(tr("cond_edit_season", lang) + ":")
-        self.lbl_edit_season.setStyleSheet("color: #8B949E; font-size: 10px;")
+        style(self.lbl_edit_season, muted_label_qss)
         self.edit_cond_season = QComboBox()
         edit_form.addRow(self.lbl_edit_season, self.edit_cond_season)
 
         # Dias
         self.lbl_edit_days = QLabel(tr("cond_edit_days", lang) + ":")
-        self.lbl_edit_days.setStyleSheet("color: #8B949E; font-size: 10px;")
+        style(self.lbl_edit_days, muted_label_qss)
         self.edit_cond_days = QComboBox()
         self.edit_cond_days.setEditable(True)
         edit_form.addRow(self.lbl_edit_days, self.edit_cond_days)
 
         # Hora Inicio
         self.lbl_edit_time = QLabel(tr("cond_edit_time", lang) + ":")
-        self.lbl_edit_time.setStyleSheet("color: #8B949E; font-size: 10px;")
+        style(self.lbl_edit_time, muted_label_qss)
         time_row = QHBoxLayout()
         self.edit_cond_time = QSpinBox()
         self.edit_cond_time.setRange(0, 1439)
         self.edit_cond_time.setSingleStep(30)
         self.edit_cond_time.setValue(360)
         self.lbl_time_formatted = QLabel("06:00")
-        self.lbl_time_formatted.setStyleSheet("color: #58A6FF; font-weight: bold; min-width: 45px; font-size: 11px;")
+        style(self.lbl_time_formatted, "QLabel {{ color: {accent}; font-weight: bold; min-width: 45px; font-size: 11px; }}")
         def _update_time_label(val):
             h = val // 60
             m = val % 60
@@ -371,14 +383,14 @@ class EditorRutinasNPCWidget(QWidget):
 
         # Zona / Ubicacion
         self.lbl_edit_loc = QLabel(tr("cond_edit_location", lang) + ":")
-        self.lbl_edit_loc.setStyleSheet("color: #8B949E; font-size: 10px;")
+        style(self.lbl_edit_loc, muted_label_qss)
         self.edit_cond_loc = QComboBox()
         self.edit_cond_loc.setEditable(True)
         edit_form.addRow(self.lbl_edit_loc, self.edit_cond_loc)
 
         # Mapa de Rutinas
         self.lbl_edit_map = QLabel(tr("cond_edit_map", lang) + ":")
-        self.lbl_edit_map.setStyleSheet("color: #8B949E; font-size: 10px;")
+        style(self.lbl_edit_map, muted_label_qss)
         self.edit_cond_map = QComboBox()
         edit_form.addRow(self.lbl_edit_map, self.edit_cond_map)
 
@@ -387,35 +399,11 @@ class EditorRutinasNPCWidget(QWidget):
 
         # Botones de Accion
         self.btn_apply_map_to_sched = QPushButton(tr("cond_apply_map", lang))
-        self.btn_apply_map_to_sched.setStyleSheet("""
-            QPushButton {
-                background-color: #238636;
-                color: white;
-                font-weight: bold;
-                border-radius: 4px;
-                padding: 4px;
-                font-size: 10px;
-            }
-            QPushButton:hover {
-                background-color: #2EA043;
-            }
-        """)
+        self.btn_apply_map_to_sched.setProperty("variant", "primary")
         self.btn_apply_map_to_sched.clicked.connect(self._on_apply_map_to_schedule)
 
         self.btn_save_cond = QPushButton(tr("cond_save_btn", lang))
-        self.btn_save_cond.setStyleSheet("""
-            QPushButton {
-                background-color: #1F6FEB;
-                color: white;
-                font-weight: bold;
-                border-radius: 4px;
-                padding: 4px;
-                font-size: 10px;
-            }
-            QPushButton:hover {
-                background-color: #388BFD;
-            }
-        """)
+        self.btn_save_cond.setProperty("variant", "secondary")
         self.btn_save_cond.clicked.connect(self._on_save_schedule_conditions)
 
         edit_form.addRow(self.btn_apply_map_to_sched)
@@ -435,10 +423,11 @@ class EditorRutinasNPCWidget(QWidget):
             tr("col_pt_a", lang), tr("col_pt_b", lang), tr("col_distance", lang),
             tr("col_speed", lang), tr("col_wait", lang), tr("col_hour", lang)
         ])
-        self.table_segments.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.table_segments.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        self.table_segments.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        self.table_segments.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.table_segments.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.table_segments.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
+        self.table_segments.setColumnWidth(1, 190)
+        self.table_segments.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.table_segments.setColumnHidden(2, True)
         self.table_segments.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table_segments.itemSelectionChanged.connect(self._on_segment_selected)
         tbl_layout.addWidget(self.table_segments)
@@ -450,7 +439,7 @@ class EditorRutinasNPCWidget(QWidget):
         self.btn_del_step = QPushButton(tr("rt_del_step", lang))
         self.btn_del_step.clicked.connect(self._on_delete_waypoint)
         self.btn_edit_step = QPushButton(tr("rt_edit_step_map", lang))
-        self.btn_edit_step.setStyleSheet("background-color: #1F6FEB; color: white; font-weight: bold;")
+        self.btn_edit_step.setProperty("variant", "secondary")
         self.btn_edit_step.clicked.connect(self._on_edit_step_clicked)
 
         btn_seg_layout.addWidget(self.btn_add_step)
@@ -462,7 +451,7 @@ class EditorRutinasNPCWidget(QWidget):
         # 4. Botones de Inyección en ROM y Guardado
         rom_actions = QHBoxLayout()
         self.btn_inject_rom = QPushButton(tr("btn_inject_routine", lang))
-        self.btn_inject_rom.setStyleSheet("background-color: #238636; color: white; font-weight: bold; padding: 7px;")
+        self.btn_inject_rom.setProperty("variant", "primary")
         self.btn_inject_rom.clicked.connect(self._on_inject_rom_clicked)
 
         self.btn_export_json = QPushButton(tr("btn_export_json", lang))
@@ -483,32 +472,35 @@ class EditorRutinasNPCWidget(QWidget):
         right_layout.setSpacing(4)
 
         self.right_tabs = QTabWidget()
-        self.right_tabs.setStyleSheet("""
-            QTabWidget::pane {
-                border: 1px solid #30363D;
-                background-color: #0D1117;
-            }
-            QTabBar::tab {
-                background-color: #161B22;
-                color: #8B949E;
+        style(
+            self.right_tabs,
+            """
+            QTabWidget::pane {{
+                border: 1px solid {border};
+                background-color: {bg};
+            }}
+            QTabBar::tab {{
+                background-color: {surface};
+                color: {muted};
                 padding: 7px 16px;
                 border-top-left-radius: 4px;
                 border-top-right-radius: 4px;
-                border: 1px solid #30363D;
+                border: 1px solid {border};
                 border-bottom: none;
                 margin-right: 2px;
                 font-weight: bold;
                 font-size: 11px;
-            }
-            QTabBar::tab:selected {
-                background-color: #21262D;
-                color: #58A6FF;
-                border-bottom: 2px solid #58A6FF;
-            }
-            QTabBar::tab:hover {
-                color: #C9D1D9;
-            }
-        """)
+            }}
+            QTabBar::tab:selected {{
+                background-color: {surface_alt};
+                color: {accent};
+                border-bottom: 2px solid {accent};
+            }}
+            QTabBar::tab:hover {{
+                color: {text};
+            }}
+        """,
+        )
 
         # -------------------------------------------------------------
         # TAB 1: Vista General del Mapa & Líneas de Movimiento
@@ -519,66 +511,66 @@ class EditorRutinasNPCWidget(QWidget):
         tab_route_layout.setSpacing(2)
 
         # Barra de herramientas del visor de rutas
-        route_toolbar = QToolBar(tr("rt_toolbar_title", lang))
-        route_toolbar.setStyleSheet("background-color: #161B22; border-bottom: 1px solid #30363D; padding: 4px;")
+        self.route_toolbar = QToolBar(tr("rt_toolbar_title", lang))
+        style(self.route_toolbar, "QToolBar {{ background-color: {surface}; border-bottom: 1px solid {border}; padding: 4px; }}")
 
-        self.lbl_canvas_map_name = QLabel(f" {tr('rt_map_unloaded', lang)}")
-        self.lbl_canvas_map_name.setStyleSheet("font-weight: bold; color: #58A6FF; padding: 2px 8px; font-size: 11px;")
-        route_toolbar.addWidget(self.lbl_canvas_map_name)
+        self.lbl_canvas_map_name = QLabel(tr('rt_map_unloaded', lang))
+        style(self.lbl_canvas_map_name, "QLabel {{ font-weight: bold; color: {accent}; padding: 2px 8px; font-size: 11px; }}")
+        self.route_toolbar.addWidget(self.lbl_canvas_map_name)
 
         self.act_open_in_map_editor = QAction(tr("rt_open_in_map_editor", lang), self)
         self.act_open_in_map_editor.setToolTip(tr("rt_open_in_map_editor_tip", lang))
         self.act_open_in_map_editor.triggered.connect(self._on_open_in_map_editor_clicked)
-        route_toolbar.addAction(self.act_open_in_map_editor)
+        self.route_toolbar.addAction(self.act_open_in_map_editor)
 
-        route_toolbar.addSeparator()
+        self.route_toolbar.addSeparator()
 
         self.act_rc_zoom_in = QAction("+", self)
         self.act_rc_zoom_in.triggered.connect(lambda: self.route_canvas.zoom_in())
-        route_toolbar.addAction(self.act_rc_zoom_in)
+        self.route_toolbar.addAction(self.act_rc_zoom_in)
 
         self.act_rc_zoom_out = QAction("-", self)
         self.act_rc_zoom_out.triggered.connect(lambda: self.route_canvas.zoom_out())
-        route_toolbar.addAction(self.act_rc_zoom_out)
+        self.route_toolbar.addAction(self.act_rc_zoom_out)
 
         self.act_rc_zoom_fit = QAction(tr("rt_zoom_fit", lang), self)
         self.act_rc_zoom_fit.triggered.connect(lambda: self.route_canvas.zoom_fit())
-        route_toolbar.addAction(self.act_rc_zoom_fit)
+        self.route_toolbar.addAction(self.act_rc_zoom_fit)
 
         self.act_rc_zoom_reset = QAction("100%", self)
         self.act_rc_zoom_reset.triggered.connect(lambda: self.route_canvas.zoom_reset())
-        route_toolbar.addAction(self.act_rc_zoom_reset)
+        self.route_toolbar.addAction(self.act_rc_zoom_reset)
 
-        route_toolbar.addSeparator()
+        self.route_toolbar.addSeparator()
 
         self.act_rc_vectors = QAction(tr("rt_vectors", lang), self)
         self.act_rc_vectors.setCheckable(True)
         self.act_rc_vectors.setChecked(True)
         self.act_rc_vectors.toggled.connect(lambda chk: self.route_canvas.toggle_vectors(chk))
-        route_toolbar.addAction(self.act_rc_vectors)
+        self.route_toolbar.addAction(self.act_rc_vectors)
 
         self.act_rc_labels = QAction(tr("rt_labels", lang), self)
         self.act_rc_labels.setCheckable(True)
         self.act_rc_labels.setChecked(True)
         self.act_rc_labels.toggled.connect(lambda chk: self.route_canvas.toggle_labels(chk))
-        route_toolbar.addAction(self.act_rc_labels)
+        self.route_toolbar.addAction(self.act_rc_labels)
 
         self.act_rc_walkable = QAction(tr("rt_walkable_mesh", lang), self)
         self.act_rc_walkable.setCheckable(True)
         self.act_rc_walkable.setChecked(False)
         self.act_rc_walkable.toggled.connect(lambda chk: self.route_canvas.toggle_walkable_grid(chk))
-        route_toolbar.addAction(self.act_rc_walkable)
+        self.route_toolbar.addAction(self.act_rc_walkable)
 
-        route_toolbar.addSeparator()
+        self.route_toolbar.addSeparator()
 
         self.act_rc_inspector = QAction(tr("rt_inspector_panel", lang), self)
         self.act_rc_inspector.setCheckable(True)
         self.act_rc_inspector.setChecked(True)
         self.act_rc_inspector.setToolTip(tr("rt_inspector_panel_tip", lang))
         self.act_rc_inspector.toggled.connect(self._toggle_floating_inspector)
-        route_toolbar.addAction(self.act_rc_inspector)
+        self.route_toolbar.addAction(self.act_rc_inspector)
 
-        tab_route_layout.addWidget(route_toolbar)
+        tab_route_layout.addWidget(self.route_toolbar)
 
         self.route_canvas = RouteMapCanvas(self.project, self)
         self.route_canvas.point_clicked.connect(self._on_canvas_point_clicked)
@@ -607,37 +599,37 @@ class EditorRutinasNPCWidget(QWidget):
         tab_macro_layout.setSpacing(2)
 
         # Toolbar Macromapa
-        map_toolbar = QToolBar("Macromap" if lang != "es" else "Herramientas del Macromapa")
-        map_toolbar.setStyleSheet("background-color: #161B22; border-bottom: 1px solid #30363D; padding: 4px;")
+        self.map_toolbar = QToolBar(tr("rut_macro_toolbar", lang))
+        style(self.map_toolbar, "QToolBar {{ background-color: {surface}; border-bottom: 1px solid {border}; padding: 4px; }}")
 
         self.act_connect = QAction(tr("rt_connect_warps", lang), self)
         self.act_connect.setCheckable(True)
         self.act_connect.triggered.connect(self._on_toggle_connect_mode)
-        map_toolbar.addAction(self.act_connect)
+        self.map_toolbar.addAction(self.act_connect)
 
         self.act_save_topo = QAction(tr("rt_save_topo", lang), self)
         self.act_save_topo.triggered.connect(self._on_save_topology)
-        map_toolbar.addAction(self.act_save_topo)
+        self.map_toolbar.addAction(self.act_save_topo)
 
         self.act_reload_topo = QAction(tr("rt_reload_topo", lang), self)
         self.act_reload_topo.triggered.connect(self._on_reload_topology)
-        map_toolbar.addAction(self.act_reload_topo)
+        self.map_toolbar.addAction(self.act_reload_topo)
 
-        map_toolbar.addSeparator()
+        self.map_toolbar.addSeparator()
 
         self.act_zoom_in = QAction("+", self)
         self.act_zoom_in.triggered.connect(lambda: self.macro_view.scale(1.2, 1.2))
-        map_toolbar.addAction(self.act_zoom_in)
+        self.map_toolbar.addAction(self.act_zoom_in)
 
         self.act_zoom_out = QAction("-", self)
         self.act_zoom_out.triggered.connect(lambda: self.macro_view.scale(1.0 / 1.2, 1.0 / 1.2))
-        map_toolbar.addAction(self.act_zoom_out)
+        self.map_toolbar.addAction(self.act_zoom_out)
 
-        self.act_zoom_reset = QAction(" 100%", self)
+        self.act_zoom_reset = QAction("100%", self)
         self.act_zoom_reset.triggered.connect(lambda: self.macro_view.resetTransform())
-        map_toolbar.addAction(self.act_zoom_reset)
+        self.map_toolbar.addAction(self.act_zoom_reset)
 
-        tab_macro_layout.addWidget(map_toolbar)
+        tab_macro_layout.addWidget(self.map_toolbar)
 
         # Lienzo MacroMapView
         self.macro_view = MacroMapView(self.world_graph, self)
@@ -645,18 +637,18 @@ class EditorRutinasNPCWidget(QWidget):
         self.macro_view.map_selected.connect(self._on_macro_map_selected)
         tab_macro_layout.addWidget(self.macro_view)
 
-        self.right_tabs.addTab(tab_macro, " Macromapa Global de Mineral Town (Red A*)")
+        self.right_tabs.addTab(tab_macro, tr("rt_tab_macro", lang))
 
         right_layout.addWidget(self.right_tabs)
 
         # Barra de estado
         self.status_bar = QStatusBar()
-        self.status_bar.setStyleSheet("background-color: #0D1117; color: #8B949E; font-size: 11px;")
-        self.status_bar.showMessage(" Rueda=Zoom | Clic Derecho=Pan | Clic en Mapa=Fijar Coordenada A/B | Malla AWSD Auto-Ajustable")
+        style(self.status_bar, "QStatusBar {{ background-color: {bg}; color: {muted}; font-size: 11px; }}")
+        self.status_bar.showMessage(tr("rut_status_help", lang))
         right_layout.addWidget(self.status_bar)
 
         splitter.addWidget(right_widget)
-        splitter.setSizes([380, 1000])
+        splitter.setSizes([520, 980])
         main_layout.addWidget(splitter)
 
     def _load_rom_routines(self):
@@ -720,6 +712,7 @@ class EditorRutinasNPCWidget(QWidget):
         """Alterna entre ver por NPC y ver por Mapa."""
         if self.rb_by_npc.isChecked():
             self.current_mode = "BY_NPC"
+            self.table_segments.setColumnHidden(2, True)
             self.lbl_npc_row.show()
             self.combo_npc.show()
             self.lbl_sched_row.show()
@@ -731,6 +724,7 @@ class EditorRutinasNPCWidget(QWidget):
             self._refresh_npc_segments()
         else:
             self.current_mode = "BY_MAP"
+            self.table_segments.setColumnHidden(2, False)
             self.lbl_npc_row.hide()
             self.combo_npc.hide()
             self.lbl_sched_row.hide()
@@ -797,7 +791,7 @@ class EditorRutinasNPCWidget(QWidget):
     def _on_add_schedule_clicked(self):
         """Agrega una nueva rutina/horario (NPCSchedule) al NPC actual con un waypoint inicial."""
         if not self.current_npc:
-            QMessageBox.warning(self, "Nueva Rutina", "Selecciona primero un NPC.")
+            QMessageBox.warning(self, tr("rut_new_sched_title", self.lang), tr("rut_select_npc_first", self.lang))
             return
         new_sched_id = len(self.current_npc.schedules)
         new_sched = NPCSchedule(schedule_id=new_sched_id, npc_id=self.current_npc.npc_id)
@@ -825,14 +819,21 @@ class EditorRutinasNPCWidget(QWidget):
         self._on_npc_changed(self.combo_npc.currentIndex())
         self.combo_schedule.setCurrentIndex(new_sched_id)
         self._on_schedule_changed(new_sched_id)
-        self.status_bar.showMessage(f"Nueva rutina #{new_sched_id} agregada a {self.current_npc.name}. Edítala y presiona Reinyectar.")
+        self.status_bar.showMessage(
+            tr("rut_sched_added_status", self.lang).format(sched_id=new_sched_id, name=self.current_npc.name)
+        )
 
     def _on_add_npc_clicked(self):
         """Crea un nuevo NPC clonando la función evaluadora de un NPC plantilla."""
         if not self.all_npcs:
-            QMessageBox.warning(self, "Nuevo NPC", "Carga primero una ROM para obtener los NPCs base.")
+            QMessageBox.warning(self, tr("rut_new_npc_title", self.lang), tr("rut_load_rom_npc_first", self.lang))
             return
-        name, ok = QInputDialog.getText(self, "Nuevo NPC", "Nombre del nuevo NPC:", text="Diosa / Nuevo NPC")
+        name, ok = QInputDialog.getText(
+            self,
+            tr("rut_new_npc_title", self.lang),
+            tr("rut_new_npc_prompt", self.lang),
+            text=tr("rut_new_npc_default", self.lang),
+        )
         if not ok or not name.strip():
             return
         name = name.strip()
@@ -857,7 +858,9 @@ class EditorRutinasNPCWidget(QWidget):
         self.all_npcs[new_id] = new_npc
         self.combo_npc.addItem(f"[{new_id:02d}] {name}", new_id)
         self.combo_npc.setCurrentIndex(self.combo_npc.count() - 1)
-        self.status_bar.showMessage(f"Nuevo NPC [{new_id:02d}] {name} creado (evaluador clonado de {template_npc.name}). Presiona Reinyectar para grabar en ROM.")
+        self.status_bar.showMessage(
+            tr("rut_npc_created_status", self.lang).format(id=f"{new_id:02d}", name=name, template=template_npc.name)
+        )
 
     def _on_apply_map_to_schedule(self):
         """Aplica el mapa y temporada seleccionados a todos los hitos del horario actual."""
@@ -881,7 +884,7 @@ class EditorRutinasNPCWidget(QWidget):
 
         self.is_edited = True
         self.route_canvas.load_map_view(base_mid)
-        self.lbl_canvas_map_name.setText(f" {get_map_display_name(base_mid, lang=self.lang)}")
+        self.lbl_canvas_map_name.setText(get_map_display_name(base_mid, lang=self.lang))
         self._refresh_npc_segments()
 
         map_name = get_map_display_name(base_mid, include_season=False, lang=self.lang)
@@ -1123,26 +1126,25 @@ class EditorRutinasNPCWidget(QWidget):
 
     def _populate_inspector_controls(self, lang: str):
         """Puebla o re-traduce los combos de dirección y velocidad en el inspector flotante."""
-        DIR_TRANSLATIONS = {
-            DIR_DOWN: {"es": "Abajo", "en": "Down", "de": "Unten", "jp": "下", "ru": "Вниз", "zh": "下", "pt": "Abaixo"},
-            DIR_UP: {"es": "Arriba", "en": "Up", "de": "Oben", "jp": "上", "ru": "Вверх", "zh": "上", "pt": "Acima"},
-            DIR_LEFT: {"es": "Izquierda", "en": "Left", "de": "Links", "jp": "左", "ru": "Влево", "zh": "左", "pt": "Esquerda"},
-            DIR_RIGHT: {"es": "Derecha", "en": "Right", "de": "Rechts", "jp": "右", "ru": "Вправо", "zh": "右", "pt": "Direita"},
-            DIR_FACE: {"es": "Frente", "en": "Face", "de": "Vorne", "jp": "正面", "ru": "Лицом", "zh": "正面", "pt": "Frente"}
-        }
-        SPEED_TRANSLATIONS = {
-            1.0: {"es": "1.0x Normal", "en": "1.0x Normal", "de": "1.0x Normal", "jp": "1.0x 通常", "ru": "1.0x Обычная", "zh": "1.0x 正常", "pt": "1.0x Normal"},
-            0.5: {"es": "0.5x Lento", "en": "0.5x Slow", "de": "0.5x Langsam", "jp": "0.5x 低速", "ru": "0.5x Медленно", "zh": "0.5x 慢速", "pt": "0.5x Lento"},
-            1.5: {"es": "1.5x Ligero", "en": "1.5x Fast", "de": "1.5x Schnell", "jp": "1.5x 高速", "ru": "1.5x Быстро", "zh": "1.5x 快速", "pt": "1.5x Rápido"},
-            2.0: {"es": "2.0x Prisa", "en": "2.0x Sprint", "de": "2.0x Sprint", "jp": "2.0x ダッシュ", "ru": "2.0x Спринт", "zh": "2.0x 极速", "pt": "2.0x Muito Rápido"}
-        }
+        dir_keys = [
+            (DIR_DOWN, "rut_dir_down"),
+            (DIR_UP, "rut_dir_up"),
+            (DIR_LEFT, "rut_dir_left"),
+            (DIR_RIGHT, "rut_dir_right"),
+            (DIR_FACE, "rut_dir_face"),
+        ]
+        speed_keys = [
+            (1.0, "rut_speed_normal"),
+            (0.5, "rut_speed_slow"),
+            (1.5, "rut_speed_light"),
+            (2.0, "rut_speed_rush"),
+        ]
         if hasattr(self, 'combo_dir'):
             cur_dir = self.combo_dir.currentData()
             self.combo_dir.blockSignals(True)
             self.combo_dir.clear()
-            for dval in [DIR_DOWN, DIR_UP, DIR_LEFT, DIR_RIGHT, DIR_FACE]:
-                lbl = DIR_TRANSLATIONS[dval].get(lang, DIR_TRANSLATIONS[dval]["en"])
-                self.combo_dir.addItem(lbl, dval)
+            for dval, dkey in dir_keys:
+                self.combo_dir.addItem(tr(dkey, lang), dval)
             if cur_dir is not None:
                 idx = self.combo_dir.findData(cur_dir)
                 if idx >= 0:
@@ -1153,9 +1155,8 @@ class EditorRutinasNPCWidget(QWidget):
             cur_spd = self.combo_speed.currentData()
             self.combo_speed.blockSignals(True)
             self.combo_speed.clear()
-            for sval in [1.0, 0.5, 1.5, 2.0]:
-                lbl = SPEED_TRANSLATIONS[sval].get(lang, SPEED_TRANSLATIONS[sval]["en"])
-                self.combo_speed.addItem(lbl, sval)
+            for sval, skey in speed_keys:
+                self.combo_speed.addItem(tr(skey, lang), sval)
             if cur_spd is not None:
                 idx = self.combo_speed.findData(cur_spd)
                 if idx >= 0:
@@ -1174,25 +1175,35 @@ class EditorRutinasNPCWidget(QWidget):
                     self.combo_seg_map.setCurrentIndex(idx)
             self.combo_seg_map.blockSignals(False)
 
+    def refresh_translations(self):
+        self.retranslate_ui(active_lang())
+
     def retranslate_ui(self, lang: str):
         """Actualiza todos los textos e interfaces del editor al cambiar el idioma."""
         self.lang = lang
+        self.setWindowTitle(tr("rut_window_title", lang))
 
         # Grupo seleccion
+        if hasattr(self, "mode_group"):
+            self.mode_group.setTitle(tr("rut_grp_mode", lang))
         if hasattr(self, "sel_group"):
-            self.sel_group.setTitle(tr("rt_sel_group", lang))
+            self.sel_group.setTitle(tr("rut_grp_filter", lang))
         if hasattr(self, "lbl_npc_row"):
-            self.lbl_npc_row.setText(tr("rt_npc", lang))
+            self.lbl_npc_row.setText(tr("col_npc", lang) + ":")
         if hasattr(self, "lbl_sched_row"):
             self.lbl_sched_row.setText(tr("rt_schedule", lang))
         if hasattr(self, "lbl_map_row"):
             self.lbl_map_row.setText(tr("col_map", lang) + ":")
+        if hasattr(self, "btn_add_npc"):
+            self.btn_add_npc.setToolTip(tr("rut_add_npc_tip", lang))
+        if hasattr(self, "btn_add_schedule"):
+            self.btn_add_schedule.setToolTip(tr("rut_add_sched_tip", lang))
 
         # Modos
         if hasattr(self, "rb_by_npc"):
-            self.rb_by_npc.setText(tr("rt_mode_by_npc", lang))
+            self.rb_by_npc.setText(tr("rt_view_by_npc", lang))
         if hasattr(self, "rb_by_map"):
-            self.rb_by_map.setText(tr("rt_mode_by_map", lang))
+            self.rb_by_map.setText(tr("rt_view_by_map", lang))
 
         # Tarjeta condiciones
         if hasattr(self, "cond_group"):
@@ -1223,8 +1234,14 @@ class EditorRutinasNPCWidget(QWidget):
 
         # Re-poblar inspector flotante
         self._populate_inspector_controls(lang)
+        if hasattr(self, "floating_inspector") and self.floating_inspector:
+            self.floating_inspector.setWindowTitle(tr("rut_inspector_title", lang))
         if hasattr(self, "lbl_insp_title"):
             self.lbl_insp_title.setText(tr("rt_node_inspector", lang))
+        if hasattr(self, "btn_close_insp"):
+            self.btn_close_insp.setToolTip(tr("tab_close", lang))
+        if hasattr(self, "lbl_map_tag"):
+            self.lbl_map_tag.setText(tr("rt_map_label", lang))
         if hasattr(self, "click_target_box"):
             self.click_target_box.setTitle(tr("rt_click_assign_title", lang))
         if hasattr(self, "rb_target_b"):
@@ -1233,8 +1250,22 @@ class EditorRutinasNPCWidget(QWidget):
             self.rb_target_a.setText(tr("rt_target_a", lang))
         if hasattr(self, "rb_target_inflection"):
             self.rb_target_inflection.setText(tr("rt_target_inflection", lang))
+            self.rb_target_inflection.setToolTip(tr("rt_target_inflection_tip", lang))
         if hasattr(self, "pts_box"):
             self.pts_box.setTitle(tr("rt_coords_group", lang))
+        if hasattr(self, "inflection_box"):
+            self.inflection_box.setTitle(tr("rut_grp_inflection", lang))
+        if hasattr(self, "lbl_infl_pt"):
+            self.lbl_infl_pt.setText(tr("rut_point", lang))
+        if hasattr(self, "btn_add_inflection"):
+            self.btn_add_inflection.setText(tr("rut_btn_add", lang))
+            self.btn_add_inflection.setToolTip(tr("rut_btn_add_tip", lang))
+        if hasattr(self, "btn_del_inflection"):
+            self.btn_del_inflection.setText(tr("rut_btn_remove", lang))
+            self.btn_del_inflection.setToolTip(tr("rut_btn_remove_tip", lang))
+        if hasattr(self, "btn_snap_node"):
+            self.btn_snap_node.setText(tr("rut_btn_snap_node", lang))
+            self.btn_snap_node.setToolTip(tr("rut_btn_snap_node_tip", lang))
         if hasattr(self, "time_box"):
             self.time_box.setTitle(tr("rt_time_wait_facing", lang))
         if hasattr(self, "lbl_hour_tag"):
@@ -1243,14 +1274,47 @@ class EditorRutinasNPCWidget(QWidget):
             self.lbl_wait_tag.setText(tr("lbl_wait", lang))
         if hasattr(self, "lbl_facing_tag"):
             self.lbl_facing_tag.setText(tr("lbl_facing", lang))
+        if hasattr(self, "lbl_speed_tag"):
+            self.lbl_speed_tag.setText(tr("col_speed", lang) + ":")
         if hasattr(self, "btn_snap_tiles"):
             self.btn_snap_tiles.setText(tr("btn_snap_tiles", lang))
+            self.btn_snap_tiles.setToolTip(tr("rt_snap_tiles_tip", lang))
         if hasattr(self, "btn_stand_still"):
             self.btn_stand_still.setText(tr("btn_stand_still", lang))
+            self.btn_stand_still.setToolTip(tr("rt_stand_still_tip", lang))
         if hasattr(self, "btn_recalc_path"):
             self.btn_recalc_path.setText(tr("btn_recalc_path", lang))
         if hasattr(self, "btn_toggle_loop"):
             self.btn_toggle_loop.setText(tr("btn_toggle_loop", lang))
+            self.btn_toggle_loop.setToolTip(tr("rt_toggle_loop_tip", lang))
+
+        # Toolbars y pestañas de la derecha
+        if hasattr(self, "route_toolbar"):
+            self.route_toolbar.setWindowTitle(tr("rt_toolbar_title", lang))
+        if hasattr(self, "act_open_in_map_editor"):
+            self.act_open_in_map_editor.setText(tr("rt_open_in_map_editor", lang))
+            self.act_open_in_map_editor.setToolTip(tr("rt_open_in_map_editor_tip", lang))
+        if hasattr(self, "act_rc_zoom_fit"):
+            self.act_rc_zoom_fit.setText(tr("rt_zoom_fit", lang))
+        if hasattr(self, "act_rc_vectors"):
+            self.act_rc_vectors.setText(tr("rt_vectors", lang))
+        if hasattr(self, "act_rc_labels"):
+            self.act_rc_labels.setText(tr("rt_labels", lang))
+        if hasattr(self, "act_rc_walkable"):
+            self.act_rc_walkable.setText(tr("rt_walkable_mesh", lang))
+        if hasattr(self, "act_rc_inspector"):
+            self.act_rc_inspector.setText(tr("rt_inspector_panel", lang))
+            self.act_rc_inspector.setToolTip(tr("rt_inspector_panel_tip", lang))
+        if hasattr(self, "map_toolbar"):
+            self.map_toolbar.setWindowTitle(tr("rut_macro_toolbar", lang))
+        if hasattr(self, "act_connect"):
+            self.act_connect.setText(tr("rt_connect_warps", lang))
+        if hasattr(self, "act_save_topo"):
+            self.act_save_topo.setText(tr("rt_save_topo", lang))
+        if hasattr(self, "act_reload_topo"):
+            self.act_reload_topo.setText(tr("rt_reload_topo", lang))
+        if hasattr(self, "status_bar") and not self.current_segments:
+            self.status_bar.showMessage(tr("rut_status_help", lang))
 
         # Botones inferiores y acciones
         if hasattr(self, "btn_inject_rom"):
@@ -1395,7 +1459,7 @@ class EditorRutinasNPCWidget(QWidget):
             active_seg = next((s for s in segments if s.get("ax", 0) > 0 or s.get("ay", 0) > 0 or s.get("bx", 0) > 0 or s.get("by", 0) > 0), segments[0])
             first_map = active_seg["map_id"]
             self.route_canvas.load_map_view(first_map)
-            self.lbl_canvas_map_name.setText(f" {active_seg['map_name']}")
+            self.lbl_canvas_map_name.setText(active_seg['map_name'])
             self.route_canvas.set_route_segments(segments, highlight_id=active_seg["id"])
             if active_seg.get("ax") or active_seg.get("ay"):
                 self.route_canvas.center_on_point(active_seg["ax"], active_seg["ay"])
@@ -1471,7 +1535,7 @@ class EditorRutinasNPCWidget(QWidget):
 
         # Actualizar lienzo con el mapa seleccionado
         self.route_canvas.load_map_view(target_map_id)
-        self.lbl_canvas_map_name.setText(f" {get_map_display_name(target_map_id, lang=self.lang)}")
+        self.lbl_canvas_map_name.setText(get_map_display_name(target_map_id, lang=self.lang))
         self.route_canvas.set_route_segments(segments)
 
     def _populate_table_with_segments(self, segments: List[dict]):
@@ -1480,16 +1544,17 @@ class EditorRutinasNPCWidget(QWidget):
 
         for row, s in enumerate(segments):
             is_loop = s.get("is_loop", False)
-            loop_badge = " " if is_loop else ""
+            loop_badge = f" [{tr('rut_loop', self.lang)}]" if is_loop else ""
             item_lbl = QTableWidgetItem(f"#{row+1}{loop_badge}")
             item_map = QTableWidgetItem(s.get("map_name", f"Mapa {s.get('map_id', 0)}"))
+            item_map.setToolTip(item_map.text())
             item_npc = QTableWidgetItem(s["npc_name"])
             item_pt_a = QTableWidgetItem(f"({s['ax']}, {s['ay']})")
             if is_loop:
                 num_legs = max(1, len(s.get("path_nodes", [])) - 1)
-                item_pt_b = QTableWidgetItem(f" ({s['bx']}, {s['by']})")
-                item_pt_b.setToolTip(f"Movimiento en bucle continuo de {num_legs} tramos que regresa al inicio")
-                item_pt_b.setForeground(QColor("#A371F7"))
+                item_pt_b = QTableWidgetItem(f"({s['bx']}, {s['by']})")
+                item_pt_b.setToolTip(tr("rut_loop_tip", self.lang).format(n=num_legs))
+                item_pt_b.setForeground(QColor(color("accent")))
             else:
                 item_pt_b = QTableWidgetItem(f"({s['bx']}, {s['by']})")
             item_dist = QTableWidgetItem(f"{s['dist']} px")
@@ -1497,7 +1562,7 @@ class EditorRutinasNPCWidget(QWidget):
             item_delay = QTableWidgetItem(s["delay_str"])
             item_time = QTableWidgetItem(s["time_str"])
 
-            item_map.setForeground(QColor("#58A6FF"))
+            item_map.setForeground(QColor(color("accent")))
             font_bold = item_lbl.font()
             font_bold.setBold(True)
             item_lbl.setFont(font_bold)
@@ -1527,39 +1592,48 @@ class EditorRutinasNPCWidget(QWidget):
         insp_layout = QVBoxLayout(self.floating_inspector)
         insp_layout.setContentsMargins(12, 10, 12, 10)
         insp_layout.setSpacing(6)
+        subgroup_qss = (
+            "QGroupBox {{ font-size: 10px; color: {muted}; border: 1px solid {border}; "
+            "border-radius: 4px; margin-top: 6px; padding-top: 6px; }} "
+            "QGroupBox::title {{ subcontrol-origin: margin; left: 8px; }}"
+        )
 
         # 1. Cabecera con título, badge de hito y botón de cierre
         header_layout = QHBoxLayout()
         self.lbl_insp_title = QLabel(tr("rt_node_inspector", lang))
-        self.lbl_insp_title.setStyleSheet("font-weight: bold; color: #58A6FF; font-size: 12px;")
+        style(self.lbl_insp_title, "QLabel {{ font-weight: bold; color: {accent}; font-size: 12px; }}")
         self.lbl_insp_badge = QLabel(f"{tr('col_milestone', lang)} #1")
-        self.lbl_insp_badge.setStyleSheet("background-color: #21262D; color: #79C0FF; border-radius: 3px; padding: 2px 6px; font-size: 10px; font-weight: bold;")
-        btn_close_insp = QPushButton("X")
-        btn_close_insp.setFixedSize(20, 20)
-        btn_close_insp.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_close_insp.setStyleSheet("background-color: transparent; border: none; color: #8B949E; font-size: 12px; font-weight: bold;")
-        btn_close_insp.clicked.connect(lambda: self.act_rc_inspector.setChecked(False))
+        style(
+            self.lbl_insp_badge,
+            "QLabel {{ background-color: {surface_alt}; color: {accent}; border-radius: 3px; padding: 2px 6px; font-size: 10px; font-weight: bold; }}",
+        )
+        self.btn_close_insp = QPushButton("×")
+        self.btn_close_insp.setToolTip(tr("tab_close", lang))
+        self.btn_close_insp.setFixedSize(20, 20)
+        self.btn_close_insp.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_close_insp.setProperty("variant", "ghost")
+        self.btn_close_insp.clicked.connect(lambda: self.act_rc_inspector.setChecked(False))
 
         header_layout.addWidget(self.lbl_insp_title)
         header_layout.addWidget(self.lbl_insp_badge)
         header_layout.addStretch()
-        header_layout.addWidget(btn_close_insp)
+        header_layout.addWidget(self.btn_close_insp)
         insp_layout.addLayout(header_layout)
 
         # 1.1 Selector de Mapa del Hito
         row_map = QHBoxLayout()
-        lbl_map_tag = QLabel(tr("rt_map_label", lang))
-        lbl_map_tag.setStyleSheet("color: #58A6FF; font-weight: bold; font-size: 11px;")
+        self.lbl_map_tag = QLabel(tr("rt_map_label", lang))
+        style(self.lbl_map_tag, "QLabel {{ color: {accent}; font-weight: bold; font-size: 11px; }}")
         self.combo_seg_map = QComboBox()
-        self.combo_seg_map.setStyleSheet("font-size: 11px; padding: 2px;")
+        style(self.combo_seg_map, "QComboBox {{ font-size: 11px; padding: 2px; }}")
         self.combo_seg_map.currentIndexChanged.connect(self._on_segment_map_changed)
-        row_map.addWidget(lbl_map_tag)
+        row_map.addWidget(self.lbl_map_tag)
         row_map.addWidget(self.combo_seg_map, 1)
         insp_layout.addLayout(row_map)
 
         # 2. Selector de asignación de clics en el lienzo
         self.click_target_box = QGroupBox(tr("rt_click_assign_title", lang))
-        self.click_target_box.setStyleSheet("QGroupBox { font-size: 10px; color: #8B949E; border: 1px solid #30363D; border-radius: 4px; margin-top: 6px; padding-top: 6px; } QGroupBox::title { subcontrol-origin: margin; left: 8px; }")
+        style(self.click_target_box, subgroup_qss)
         click_tgt_lay = QHBoxLayout(self.click_target_box)
         click_tgt_lay.setContentsMargins(8, 4, 8, 4)
         self.rb_target_b = QRadioButton(tr("rt_target_b", lang))
@@ -1574,14 +1648,14 @@ class EditorRutinasNPCWidget(QWidget):
 
         # 3. Coordenadas de Inicio (A) y Fin (B)
         self.pts_box = QGroupBox(tr("rt_coords_group", lang))
-        self.pts_box.setStyleSheet("QGroupBox { font-size: 10px; color: #8B949E; border: 1px solid #30363D; border-radius: 4px; margin-top: 6px; padding-top: 6px; } QGroupBox::title { subcontrol-origin: margin; left: 8px; }")
+        style(self.pts_box, subgroup_qss)
         pts_lay = QVBoxLayout(self.pts_box)
         pts_lay.setContentsMargins(8, 6, 8, 6)
         pts_lay.setSpacing(4)
 
         row_a = QHBoxLayout()
-        lbl_a_tag = QLabel(" A:")
-        lbl_a_tag.setStyleSheet("color: #00E676; font-weight: bold; font-size: 11px;")
+        lbl_a_tag = QLabel("A:")
+        style(lbl_a_tag, "QLabel {{ color: {success}; font-weight: bold; font-size: 11px; }}")
         self.spin_ax = QSpinBox()
         self.spin_ax.setRange(0, 4096)
         self.spin_ax.setSingleStep(8)
@@ -1596,8 +1670,8 @@ class EditorRutinasNPCWidget(QWidget):
         pts_lay.addLayout(row_a)
 
         row_b = QHBoxLayout()
-        lbl_b_tag = QLabel(" B:")
-        lbl_b_tag.setStyleSheet("color: #FFD600; font-weight: bold; font-size: 11px;")
+        lbl_b_tag = QLabel("B:")
+        style(lbl_b_tag, "QLabel {{ color: {warning}; font-weight: bold; font-size: 11px; }}")
         self.spin_bx = QSpinBox()
         self.spin_bx.setRange(0, 4096)
         self.spin_bx.setSingleStep(8)
@@ -1611,20 +1685,21 @@ class EditorRutinasNPCWidget(QWidget):
         row_b.addWidget(self.spin_by, 1)
         pts_lay.addLayout(row_b)
 
-        self.lbl_auto_status = QLabel("Malla AWSD: Auto-Ajuste Activo")
-        self.lbl_auto_status.setStyleSheet("color: #3FB950; font-size: 10px; font-weight: bold; padding-top: 2px;")
+        self.lbl_auto_status = QLabel(tr("rut_auto_adjust", lang))
+        style(self.lbl_auto_status, "QLabel {{ color: {success}; font-size: 10px; font-weight: bold; padding-top: 2px; }}")
         pts_lay.addWidget(self.lbl_auto_status)
         insp_layout.addWidget(self.pts_box)
 
         # 3.1 Puntos de Inflexión Intermedios (Giro en Calles AWSD)
-        inflection_box = QGroupBox("Puntos de Inflexión (Giro en Calles AWSD)")
-        inflection_box.setStyleSheet("QGroupBox { font-size: 10px; color: #8B949E; border: 1px solid #30363D; border-radius: 4px; margin-top: 6px; padding-top: 6px; } QGroupBox::title { subcontrol-origin: margin; left: 8px; }")
-        infl_lay = QVBoxLayout(inflection_box)
+        self.inflection_box = QGroupBox(tr("rut_grp_inflection", lang))
+        style(self.inflection_box, subgroup_qss)
+        infl_lay = QVBoxLayout(self.inflection_box)
         infl_lay.setContentsMargins(8, 6, 8, 6)
         infl_lay.setSpacing(4)
 
         row_infl_sel = QHBoxLayout()
-        row_infl_sel.addWidget(QLabel("Punto:"))
+        self.lbl_infl_pt = QLabel(tr("rut_point", lang))
+        row_infl_sel.addWidget(self.lbl_infl_pt)
         self.combo_inflection_nodes = QComboBox()
         self.combo_inflection_nodes.currentIndexChanged.connect(self._on_inflection_combo_changed)
         row_infl_sel.addWidget(self.combo_inflection_nodes, 1)
@@ -1648,16 +1723,16 @@ class EditorRutinasNPCWidget(QWidget):
         infl_lay.addLayout(row_infl_coord)
 
         row_infl_btns = QHBoxLayout()
-        self.btn_add_inflection = QPushButton("Añadir")
-        self.btn_add_inflection.setToolTip("Inserta un nuevo punto de inflexión en el tramo")
+        self.btn_add_inflection = QPushButton(tr("rut_btn_add", lang))
+        self.btn_add_inflection.setToolTip(tr("rut_btn_add_tip", lang))
         self.btn_add_inflection.clicked.connect(self._on_add_inflection_clicked)
 
-        self.btn_del_inflection = QPushButton("Quitar")
-        self.btn_del_inflection.setToolTip("Elimina el punto de inflexión seleccionado")
+        self.btn_del_inflection = QPushButton(tr("rut_btn_remove", lang))
+        self.btn_del_inflection.setToolTip(tr("rut_btn_remove_tip", lang))
         self.btn_del_inflection.clicked.connect(self._on_del_inflection_clicked)
 
-        self.btn_snap_node = QPushButton("Centrar Calle")
-        self.btn_snap_node.setToolTip("Alinea este punto al centro del tile caminable más cercano")
+        self.btn_snap_node = QPushButton(tr("rut_btn_snap_node", lang))
+        self.btn_snap_node.setToolTip(tr("rut_btn_snap_node_tip", lang))
         self.btn_snap_node.clicked.connect(self._on_snap_node_clicked)
 
         row_infl_btns.addWidget(self.btn_add_inflection)
@@ -1665,12 +1740,11 @@ class EditorRutinasNPCWidget(QWidget):
         row_infl_btns.addWidget(self.btn_snap_node)
         infl_lay.addLayout(row_infl_btns)
 
-        insp_layout.addWidget(inflection_box)
+        insp_layout.addWidget(self.inflection_box)
 
         # 4. Dinámica y Tiempo
-        lang = getattr(self, 'lang', 'es')
         self.time_box = QGroupBox(tr("rt_time_wait_facing", lang))
-        self.time_box.setStyleSheet("QGroupBox { font-size: 10px; color: #8B949E; border: 1px solid #30363D; border-radius: 4px; margin-top: 6px; padding-top: 6px; } QGroupBox::title { subcontrol-origin: margin; left: 8px; }")
+        style(self.time_box, subgroup_qss)
         time_lay = QVBoxLayout(self.time_box)
         time_lay.setContentsMargins(8, 6, 8, 6)
         time_lay.setSpacing(4)
@@ -1723,7 +1797,7 @@ class EditorRutinasNPCWidget(QWidget):
         self.btn_stand_still.clicked.connect(self._on_stand_still_clicked)
 
         self.btn_recalc_path = QPushButton(tr("btn_recalc_path", lang))
-        self.btn_recalc_path.setStyleSheet("background-color: #1F6FEB; color: white; font-weight: bold;")
+        self.btn_recalc_path.setProperty("variant", "secondary")
         self.btn_recalc_path.clicked.connect(self._on_recalc_a_star_clicked)
 
         self.btn_toggle_loop = QPushButton(tr("btn_toggle_loop", lang))
@@ -1806,8 +1880,9 @@ class EditorRutinasNPCWidget(QWidget):
             return
 
         QMessageBox.information(
-            self, tr("tab_map_editor", self.lang) if "tab_map_editor" in tr("tab_map_editor", self.lang) else "Map Editor",
-            f" {tr('rt_map_label', self.lang)} {get_map_display_name(base_id, lang=self.lang)} (Header ID: {header_id})."
+            self,
+            tr("tab_map_editor", self.lang),
+            f"{tr('rt_map_label', self.lang)} {get_map_display_name(base_id, lang=self.lang)} (Header ID: {header_id}).",
         )
 
     def _on_segment_selected(self):
@@ -1850,20 +1925,20 @@ class EditorRutinasNPCWidget(QWidget):
             self.lbl_insp_badge.setText(f"{tr('col_milestone', self.lang)} #{row + 1}{loop_badge} ({seg['time_str']})")
             if is_loop:
                 num_legs = max(1, len(seg.get("path_nodes", [])) - 1)
-                self.lbl_auto_status.setText(f"Bucle Activo ({num_legs} tramos)")
-                self.lbl_auto_status.setStyleSheet("color: #A371F7; font-size: 10px; font-weight: bold; padding-top: 2px;")
-                self.btn_toggle_loop.setText("Abrir Bucle")
+                self.lbl_auto_status.setText(tr("rut_loop_active", self.lang).format(n=num_legs))
+                style(self.lbl_auto_status, "QLabel {{ color: {accent}; font-size: 10px; font-weight: bold; padding-top: 2px; }}")
+                self.btn_toggle_loop.setText(tr("rut_open_loop", self.lang))
                 self.spin_bx.setEnabled(False)
                 self.spin_by.setEnabled(False)
-                self.spin_bx.setToolTip("En rutas en bucle, Destino (B) coincide siempre con Inicio (A).")
-                self.spin_by.setToolTip("En rutas en bucle, Destino (B) coincide siempre con Inicio (A).")
+                self.spin_bx.setToolTip(tr("rut_b_locked_tip", self.lang))
+                self.spin_by.setToolTip(tr("rut_b_locked_tip", self.lang))
                 self.rb_target_b.setEnabled(False)
-                self.rb_target_b.setToolTip("Destino (B) está bloqueado en bucles (equivale a Inicio A).")
+                self.rb_target_b.setToolTip(tr("rut_b_locked_rb_tip", self.lang))
                 if self.rb_target_b.isChecked():
                     self.rb_target_inflection.setChecked(True)
             else:
-                self.lbl_auto_status.setText("Malla AWSD: Auto-Ajuste Activo")
-                self.lbl_auto_status.setStyleSheet("color: #3FB950; font-size: 10px; font-weight: bold; padding-top: 2px;")
+                self.lbl_auto_status.setText(tr("rut_auto_adjust", self.lang))
+                style(self.lbl_auto_status, "QLabel {{ color: {success}; font-size: 10px; font-weight: bold; padding-top: 2px; }}")
                 self.btn_toggle_loop.setText(tr("btn_toggle_loop", self.lang))
                 self.spin_bx.setEnabled(True)
                 self.spin_by.setEnabled(True)
@@ -1879,7 +1954,7 @@ class EditorRutinasNPCWidget(QWidget):
 
         # Actualizar mapa en el RouteMapCanvas y enfocar el tramo
         self.route_canvas.load_map_view(seg["map_id"])
-        self.lbl_canvas_map_name.setText(f" {seg['map_name']}")
+        self.lbl_canvas_map_name.setText(seg['map_name'])
         self.route_canvas.set_route_segments(self.current_segments, highlight_id=seg["id"])
 
         # Centrar suavemente la cámara sobre las coordenadas del tramo seleccionado
@@ -1958,7 +2033,10 @@ class EditorRutinasNPCWidget(QWidget):
         if mid_nodes:
             sel_idx = 0
             for list_i, (node_idx, (nx, ny)) in enumerate(mid_nodes):
-                self.combo_inflection_nodes.addItem(f"Punto #{node_idx}: ({nx}, {ny})", node_idx)
+                self.combo_inflection_nodes.addItem(
+                    tr("rut_point_item", self.lang).format(n=node_idx, x=nx, y=ny),
+                    node_idx,
+                )
                 if active_node_idx is not None and node_idx == active_node_idx:
                     sel_idx = list_i
             self.combo_inflection_nodes.setCurrentIndex(sel_idx)
@@ -1975,7 +2053,7 @@ class EditorRutinasNPCWidget(QWidget):
             self.spin_node_x.blockSignals(False)
             self.spin_node_y.blockSignals(False)
         else:
-            self.combo_inflection_nodes.addItem("(Sin puntos de inflexión)", -1)
+            self.combo_inflection_nodes.addItem(tr("rut_no_points", self.lang), -1)
             self.spin_node_x.setEnabled(False)
             self.spin_node_y.setEnabled(False)
             self.btn_del_inflection.setEnabled(False)
@@ -2173,7 +2251,9 @@ class EditorRutinasNPCWidget(QWidget):
 
         self._populate_inflection_combo(wp, insert_idx)
         self._on_auto_path_change(force_recalc=False)
-        self.status_bar.showMessage(f" Punto de Inflexión #{insert_idx} insertado en ({x}, {y}).", 3000)
+        self.status_bar.showMessage(
+            tr("rut_st_point_inserted", self.lang).format(n=insert_idx, x=x, y=y), 3000
+        )
 
     def _on_canvas_node_deleted(self, node_idx: int):
         rows = self.table_segments.selectionModel().selectedRows()
@@ -2200,7 +2280,7 @@ class EditorRutinasNPCWidget(QWidget):
 
             self._populate_inflection_combo(wp)
             self._on_auto_path_change(force_recalc=False)
-            self.status_bar.showMessage(f" Punto de Inflexión #{node_idx} eliminado.", 3000)
+            self.status_bar.showMessage(tr("rut_st_point_removed", self.lang).format(n=node_idx), 3000)
 
     def _on_add_inflection_clicked(self):
         rows = self.table_segments.selectionModel().selectedRows()
@@ -2256,7 +2336,9 @@ class EditorRutinasNPCWidget(QWidget):
                         seg["bx"], seg["by"] = wp.path_nodes[0]
                     self._populate_inflection_combo(wp, node_idx)
                     self._on_auto_path_change(force_recalc=False)
-                    self.status_bar.showMessage(f" Punto #{node_idx} centrado en tile caminable ({snapped_x}, {snapped_y}).", 3000)
+                    self.status_bar.showMessage(
+                        tr("rut_st_point_snapped", self.lang).format(n=node_idx, x=snapped_x, y=snapped_y), 3000
+                    )
 
     def _on_toggle_loop_clicked(self):
         """Alterna el tramo actual entre recorrido lineal A  B o circuito cerrado en bucle (B = A)."""
@@ -2296,7 +2378,7 @@ class EditorRutinasNPCWidget(QWidget):
             self.rb_target_b.setEnabled(False)
             if self.rb_target_b.isChecked():
                 self.rb_target_inflection.setChecked(True)
-            self.status_bar.showMessage(" Tramo convertido en bucle continuo (B = A).", 3000)
+            self.status_bar.showMessage(tr("rut_st_to_loop", self.lang), 3000)
         else:
             # Abrir bucle: separar B eliminando el último nodo de retorno
             if len(wp.path_nodes) >= 2:
@@ -2312,7 +2394,7 @@ class EditorRutinasNPCWidget(QWidget):
                 self.spin_bx.setEnabled(True)
                 self.spin_by.setEnabled(True)
                 self.rb_target_b.setEnabled(True)
-                self.status_bar.showMessage(" Bucle abierto hacia destino final independiente.", 3000)
+                self.status_bar.showMessage(tr("rut_st_loop_opened", self.lang), 3000)
 
         if self.current_mode == "BY_NPC":
             self._refresh_npc_segments()
@@ -2358,7 +2440,7 @@ class EditorRutinasNPCWidget(QWidget):
 
         self._populate_inflection_combo(wp)
         self._on_auto_path_change(force_recalc=False)
-        self.status_bar.showMessage(" Tramo configurado como ESTÁTICO (NPC quieto en sus coordenadas).", 3500)
+        self.status_bar.showMessage(tr("rut_st_stand_still", self.lang), 3500)
 
     def _on_canvas_point_clicked(self, x: int, y: int):
         """Asigna la coordenada del clic a Inicio (A), Destino (B) o Inflexión (C) y auto-ajusta la malla de caminata."""
@@ -2405,7 +2487,7 @@ class EditorRutinasNPCWidget(QWidget):
                 seg["is_loop"] = True
                 self._populate_inflection_combo(wp)
                 self._on_auto_path_change(force_recalc=False)
-                self.status_bar.showMessage(f" Circuito en bucle trasladado a ({x}, {y}).", 3500)
+                self.status_bar.showMessage(tr("rut_st_loop_moved", self.lang).format(x=x, y=y), 3500)
                 return
             else:
                 # Inflexión (C) en bucle: insertar antes del cierre del bucle
@@ -2421,21 +2503,21 @@ class EditorRutinasNPCWidget(QWidget):
                 seg["is_loop"] = True
                 self._populate_inflection_combo(wp, insert_idx)
                 self._on_auto_path_change(force_recalc=False)
-                self.status_bar.showMessage(f" Punto de Inflexión añadido al bucle en ({x}, {y}).", 3500)
+                self.status_bar.showMessage(tr("rut_st_loop_point_added", self.lang).format(x=x, y=y), 3500)
                 return
 
         # Ruta lineal normal (no bucle)
         if self.rb_target_a.isChecked():
-            target_name = "Inicio (A)"
+            target_name = tr("rt_target_a", self.lang)
             self.spin_ax.setValue(x)
             self.spin_ay.setValue(y)
         elif self.rb_target_b.isChecked():
-            target_name = "Destino (B)"
+            target_name = tr("rt_target_b", self.lang)
             self.spin_bx.setValue(x)
             self.spin_by.setValue(y)
         else:
             # Inflexión (C)
-            target_name = "Punto de Inflexión"
+            target_name = tr("rt_target_inflection", self.lang)
             if len(wp.path_nodes) >= 2:
                 insert_idx = len(wp.path_nodes) - 1
                 wp.path_nodes.insert(insert_idx, (x, y))
@@ -2450,8 +2532,7 @@ class EditorRutinasNPCWidget(QWidget):
             self._on_auto_path_change(force_recalc=False)
 
         self.status_bar.showMessage(
-            f" Coordenada caminable ({x}, {y}) fijada en {target_name}. "
-            f"Malla de caminata AWSD sincronizada.", 3500
+            tr("rut_st_walkable_set", self.lang).format(x=x, y=y, target=target_name), 3500
         )
 
     def _on_auto_path_change(self, force_recalc: bool = False):
@@ -2562,7 +2643,7 @@ class EditorRutinasNPCWidget(QWidget):
         self.table_segments.blockSignals(True)
         it_lbl = self.table_segments.item(row, 0)
         if it_lbl:
-            loop_badge = " " if is_loop else ""
+            loop_badge = f" [{tr('rut_loop', self.lang)}]" if is_loop else ""
             it_lbl.setText(f"#{row+1}{loop_badge}")
         it_a = self.table_segments.item(row, 3)
         if it_a: it_a.setText(f"({ax}, {ay})")
@@ -2570,12 +2651,12 @@ class EditorRutinasNPCWidget(QWidget):
         if it_b:
             if is_loop:
                 num_legs = max(1, len(nodes) - 1)
-                it_b.setText(f" ({bx}, {by})")
-                it_b.setToolTip(f"Movimiento en bucle continuo de {num_legs} tramos que regresa al inicio")
-                it_b.setForeground(QColor("#A371F7"))
+                it_b.setText(f"({bx}, {by})")
+                it_b.setToolTip(tr("rut_loop_tip", self.lang).format(n=num_legs))
+                it_b.setForeground(QColor(color("accent")))
             else:
                 it_b.setText(f"({bx}, {by})")
-                it_b.setForeground(QColor("#F0F6FC"))
+                it_b.setForeground(QColor(color("text")))
         it_dist = self.table_segments.item(row, 5)
         if it_dist: it_dist.setText(f"{dist} px")
         it_spd = self.table_segments.item(row, 6)
@@ -2592,13 +2673,13 @@ class EditorRutinasNPCWidget(QWidget):
 
         if is_loop:
             num_legs = max(1, len(nodes) - 1)
-            self.lbl_auto_status.setText(f" Bucle Activo ({num_legs} tramos)")
-            self.lbl_auto_status.setStyleSheet("color: #A371F7; font-size: 10px; font-weight: bold; padding-top: 2px;")
-            self.btn_toggle_loop.setText(" Abrir Bucle")
+            self.lbl_auto_status.setText(tr("rut_loop_active", self.lang).format(n=num_legs))
+            style(self.lbl_auto_status, "QLabel {{ color: {accent}; font-size: 10px; font-weight: bold; padding-top: 2px; }}")
+            self.btn_toggle_loop.setText(tr("rut_open_loop", self.lang))
         else:
-            self.lbl_auto_status.setText(f" AWSD: {len(nodes)} nodos sincronizados")
-            self.lbl_auto_status.setStyleSheet("color: #3FB950; font-size: 10px; font-weight: bold; padding-top: 2px;")
-            self.btn_toggle_loop.setText(" Cerrar en Bucle")
+            self.lbl_auto_status.setText(tr("rut_nodes_synced", self.lang).format(n=len(nodes)))
+            style(self.lbl_auto_status, "QLabel {{ color: {success}; font-size: 10px; font-weight: bold; padding-top: 2px; }}")
+            self.btn_toggle_loop.setText(tr("rut_close_loop", self.lang))
 
     def _on_snap_to_walkable_clicked(self):
         """Ajusta las coordenadas A y B directamente a los tiles transitables de la ROM."""
@@ -2637,7 +2718,7 @@ class EditorRutinasNPCWidget(QWidget):
                     seg["is_loop"] = True
                     self._populate_inflection_combo(wp)
                     self._on_auto_path_change(force_recalc=False)
-                    self.status_bar.showMessage(" Circuito en bucle centrado en tile caminable de la ROM.", 3000)
+                    self.status_bar.showMessage(tr("rut_st_loop_snapped", self.lang), 3000)
                     return
 
                 tax, tay = self.route_canvas.pathfinder.snap_to_walkable(grid, self.spin_ax.value(), self.spin_ay.value())
@@ -2646,7 +2727,7 @@ class EditorRutinasNPCWidget(QWidget):
                 self.spin_ay.setValue(tay * 8 + 4)
                 self.spin_bx.setValue(tbx * 8 + 4)
                 self.spin_by.setValue(tby * 8 + 4)
-                self.status_bar.showMessage(" Coordenadas A y B centradas en tiles caminables de la ROM.", 3000)
+                self.status_bar.showMessage(tr("rut_st_ab_snapped", self.lang), 3000)
 
     def _on_apply_segment_vars(self):
         """Compatibilidad: invoca el auto-ajuste de ruta en tiempo real."""
@@ -2698,9 +2779,8 @@ class EditorRutinasNPCWidget(QWidget):
             return
 
         reply = QMessageBox.question(
-            self, "Confirmar Inyección",
-            f"¿Desea inyectar y compilar las rutinas de {self.current_npc.name} en la ROM?\n"
-            f"Se actualizará el puntero maestro en 0x3D9A4.",
+            self, tr("rut_confirm_inject_title", self.lang),
+            tr("rut_confirm_inject", self.lang).format(name=self.current_npc.name),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
         )
         if reply != QMessageBox.StandardButton.Yes:
@@ -2716,32 +2796,37 @@ class EditorRutinasNPCWidget(QWidget):
         if not self.current_npc:
             return
         path, _ = QFileDialog.getSaveFileName(
-            self, f"Exportar Rutinas de {self.current_npc.name}",
-            f"{self.current_npc.name}_schedules.json", "Archivos JSON (*.json)"
+            self, tr("rut_dlg_export", self.lang).format(name=self.current_npc.name),
+            f"{self.current_npc.name}_schedules.json", tr("rut_filter_json", self.lang)
         )
         if path:
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(self.current_npc.to_dict(), f, indent=2, ensure_ascii=False)
-            QMessageBox.information(self, "Guardado", f"Exportado en {path}")
+            QMessageBox.information(
+                self, tr("rut_saved_title", self.lang), tr("rut_exported_to", self.lang).format(path=path)
+            )
 
     def _on_toggle_connect_mode(self, checked: bool):
         self.macro_view.set_connect_mode(checked)
         if checked:
-            self.status_bar.showMessage(" MODO CONECTAR ACTIVO: Haz clic en la Puerta Origen y luego en la Puerta Destino.")
+            self.status_bar.showMessage(tr("rut_st_connect_mode", self.lang))
         else:
-            self.status_bar.showMessage(" Modo navegación activo.")
+            self.status_bar.showMessage(tr("rut_st_nav_mode", self.lang))
 
     def _on_connection_created_signal(self, cid, f_m, f_w, t_m, t_w):
         self.act_connect.setChecked(False)
         self.macro_view.set_connect_mode(False)
-        self.status_bar.showMessage(f" Conexión establecida: {cid}")
+        self.status_bar.showMessage(tr("rut_st_connected", self.lang).format(id=cid))
 
     def _on_save_topology(self):
         self.world_graph.save_to_json(self.default_graph_path)
         QMessageBox.information(
-            self, "Topología Guardada",
-            f" Grafo guardado en {self.default_graph_path}\n"
-            f"Nodos: {len(self.world_graph.nodes)} | Conexiones: {len(self.world_graph.connections)}"
+            self, tr("rut_topo_saved_title", self.lang),
+            tr("rut_topo_saved_msg", self.lang).format(
+                path=self.default_graph_path,
+                nodes=len(self.world_graph.nodes),
+                conns=len(self.world_graph.connections),
+            ),
         )
 
     def _on_reload_topology(self):
@@ -2753,4 +2838,4 @@ class EditorRutinasNPCWidget(QWidget):
             self._refresh_npc_segments()
         else:
             self._refresh_map_segments()
-        self.status_bar.showMessage(" Topología recargada desde el archivo.")
+        self.status_bar.showMessage(tr("rut_st_topo_reloaded", self.lang))

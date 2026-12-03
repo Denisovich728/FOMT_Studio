@@ -11,8 +11,8 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtGui import QSyntaxHighlighter, QTextCharFormat, QColor, QFont, QFontDatabase, QPainter, QTextFormat, QTextCursor
 from PyQt6.QtCore import Qt, QRect, QSize, QStringListModel, QThread, pyqtSignal, QSortFilterProxyModel
 
-from Consola_de_Comando.themes import get_highlighter_colors
-from Consola_de_Comando.i18n import tr
+from Consola_de_Comando.themes import active_theme_name, color, get_highlighter_colors, style
+from Consola_de_Comando.i18n import t as _t, tr
 
 from Nucleos_Positronicos.Nucleo_de_Scripts.SlipSpace_Script_Engine.compiler.lexer import Lexer
 from Nucleos_Positronicos.Nucleo_de_Scripts.SlipSpace_Script_Engine.compiler.parser import Parser, ParseError
@@ -47,13 +47,10 @@ class CodeMinimap(QPlainTextEdit):
         font = QFont("Courier New", 2)
         self.setFont(font)
         
-        self.setStyleSheet("""
-            QPlainTextEdit {
-                background-color: rgba(30, 30, 30, 150);
-                border: none;
-                color: rgba(255, 255, 255, 50);
-            }
-        """)
+        style(
+            self,
+            "QPlainTextEdit {{ background-color: {surface}; border: none; border-left: 1px solid {border}; color: {muted}; }}",
+        )
         self.setFixedWidth(120)
         self.setMouseTracking(True)
         
@@ -76,6 +73,7 @@ class CodeEditor(QPlainTextEdit):
 
         self.update_line_number_area_width(0)
         self._completer = None
+        self._base_completer_model = None
         self.error_lines = {} # Line number -> Error message
         
         # Timer for background parsing (Smart Suggestions)
@@ -84,7 +82,7 @@ class CodeEditor(QPlainTextEdit):
         self.parse_timer.setSingleShot(True)
         self.parse_timer.timeout.connect(self.run_background_check)
         self.textChanged.connect(lambda: self.parse_timer.start(800))
-
+        
     def closeEvent(self, event):
         if hasattr(self, 'parse_timer'):
             try:
@@ -92,7 +90,7 @@ class CodeEditor(QPlainTextEdit):
             except Exception:
                 pass
         super().closeEvent(event)
-        
+
     def run_background_check(self):
         """Analiza el código en segundo plano para detectar errores y patrones."""
         if not self.isVisible():
@@ -122,7 +120,9 @@ class CodeEditor(QPlainTextEdit):
             self._completer.activated.disconnect()
         self._completer = completer
         if not self._completer:
+            self._base_completer_model = None
             return
+        self._base_completer_model = self._completer.model()
         self._completer.setWidget(self)
         self._completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
         self._completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
@@ -152,7 +152,7 @@ class CodeEditor(QPlainTextEdit):
                 if start_idx <= pos_in_line <= end_idx:
                     self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
                     from PyQt6.QtWidgets import QToolTip
-                    QToolTip.showText(self.mapToGlobal(event.pos()), f"<b>Seguir a:</b> {script_match.group(1)}<br><small>Ctrl + Click para abrir</small>", self)
+                    QToolTip.showText(self.mapToGlobal(event.pos()), _t("ide_tip_follow", ref=script_match.group(1)), self)
                     return
         
         self.viewport().setCursor(Qt.CursorShape.IBeamCursor)
@@ -172,7 +172,7 @@ class CodeEditor(QPlainTextEdit):
                 content = self.find_message_content(msg_id)
                 if content:
                     from PyQt6.QtWidgets import QToolTip
-                    QToolTip.showText(self.mapToGlobal(event.pos()), f"<b>Contenido del Mensaje:</b><br>{content}", self)
+                    QToolTip.showText(self.mapToGlobal(event.pos()), _t("ide_tip_msg_content", content=content), self)
                     return
         
         super().mouseMoveEvent(event)
@@ -338,6 +338,10 @@ class CodeEditor(QPlainTextEdit):
         if not self._completer:
             return
 
+        if not isinstance(self._completer.model(), QSortFilterProxyModel):
+            if getattr(self, "_base_completer_model", None) is not None:
+                self._completer.setModel(self._base_completer_model)
+
         completionPrefix = self.textUnderCursor()
         
         if not isManualTrigger and (not event.text() or len(completionPrefix) < 1):
@@ -419,7 +423,7 @@ class CodeEditor(QPlainTextEdit):
         cursor = self.textCursor()
         block = cursor.block()
         brace_depth = 0
-        
+
         current_text = cursor.block().text()[:cursor.positionInBlock()]
         for ch in reversed(current_text):
             if ch == '}':
@@ -467,10 +471,18 @@ class CodeEditor(QPlainTextEdit):
 
     def update_completer_context(self, line_text):
         """Ajusta el filtro del completer según lo que se esté escribiendo."""
-        if not self._completer: return
-        
+        if not self._completer:
+            return
+
+        if not isinstance(self._completer.model(), QSortFilterProxyModel):
+            if getattr(self, "_base_completer_model", None) is not None:
+                self._completer.setModel(self._base_completer_model)
+            else:
+                return
+
         proxy = self._completer.model()
-        if not isinstance(proxy, QSortFilterProxyModel): return
+        if not isinstance(proxy, QSortFilterProxyModel):
+            return
 
         # Reset filter
         filter_type = None
@@ -573,7 +585,7 @@ class CodeEditor(QPlainTextEdit):
 
     def highlight_current_line(self):
         selection = QTextEdit.ExtraSelection()
-        line_color = QColor(self.parent().property("current_line_color") or "#2d2d2d")
+        line_color = QColor(color("surface_alt"))
         selection.format.setBackground(line_color)
         selection.format.setProperty(QTextFormat.Property.FullWidthSelection, True)
         selection.cursor = self.textCursor()
@@ -582,17 +594,18 @@ class CodeEditor(QPlainTextEdit):
 
     def line_number_area_paint_event(self, event):
         painter = QPainter(self.line_number_area)
-        painter.fillRect(event.rect(), QColor("#1e1e1e").lighter(120))
+        painter.fillRect(event.rect(), QColor(color("surface")))
 
         block = self.firstVisibleBlock()
         block_number = block.blockNumber()
         top = round(self.blockBoundingGeometry(block).translated(self.contentOffset()).top())
         bottom = top + round(self.blockBoundingRect(block).height())
 
+        muted_color = QColor(color("muted"))
         while block.isValid() and top <= event.rect().bottom():
             if block.isVisible() and bottom >= event.rect().top():
                 number = str(block_number + 1)
-                painter.setPen(QColor("#858585"))
+                painter.setPen(muted_color)
                 painter.drawText(0, top, self.line_number_area.width() - 2, self.fontMetrics().height(),
                                  Qt.AlignmentFlag.AlignRight, number)
 
@@ -687,26 +700,25 @@ class ScriptIDEWidget(QWidget):
         
     def setup_ui(self):
         layout = QVBoxLayout(self)
-        lang = self.lang
         
         # --- TOOLBAR SUPERIOR ---
         toolbar = QHBoxLayout()
-        self.lbl_title = QLabel(f"<h3>{tr('ide_title', lang)}</h3>")
+        self.lbl_title = QLabel(f"<h3>{_t('ide_title')}</h3>")
         
-        self.btn_new_event = QPushButton("+ Nuevo Evento")
-        self.btn_new_event.setStyleSheet("background-color: #2ea44f; color: white; font-weight: bold; padding: 5px 12px;")
+        self.btn_new_event = QPushButton("+ " + _t("menu_new"))
+        self.btn_new_event.setProperty("variant", "secondary")
         self.btn_new_event.clicked.connect(self.on_new_event_clicked)
 
-        self.btn_flags = QPushButton(tr("ide_btn_flags", lang))
-        self.btn_flags.setStyleSheet("background-color: #0969da; color: white; font-weight: bold; padding: 5px 15px;")
+        self.btn_flags = QPushButton(_t("ide_btn_flags"))
+        self.btn_flags.setProperty("variant", "secondary")
         self.btn_flags.clicked.connect(self._open_memory_extend_dialog)
 
-        self.btn_compile = QPushButton(tr('btn_compile_script', lang))
-        self.btn_compile.setStyleSheet("background-color: #d32f2f; color: white; font-weight: bold; padding: 5px 15px;")
+        self.btn_compile = QPushButton(_t('btn_compile_script'))
+        self.btn_compile.setProperty("variant", "primary")
         self.btn_compile.clicked.connect(self.on_compile_clicked)
 
-        self.btn_ai = QPushButton(tr("copilot_analyze", lang))
-        self.btn_ai.setStyleSheet("background-color: #8e44ad; color: white; font-weight: bold; padding: 5px 15px;")
+        self.btn_ai = QPushButton(_t("ide_btn_copilot"))
+        self.btn_ai.setProperty("variant", "secondary")
         self.btn_ai.clicked.connect(self.on_ai_analyze)
         
         # Visibilidad inicial según configuración persistente
@@ -725,16 +737,16 @@ class ScriptIDEWidget(QWidget):
         # --- BÚSQUEDA ---
         search_layout = QHBoxLayout()
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Buscar texto en todos los eventos...")
+        self.search_input.setPlaceholderText(_t("ide_search_placeholder"))
         self.search_input.returnPressed.connect(self.on_global_search)
         
-        self.btn_search = QPushButton(tr("btn_search", lang))
-        self.btn_search.setFixedWidth(60)
+        self.btn_search = QPushButton(_t("ide_btn_search"))
+        self.btn_search.setMinimumWidth(80)
         self.btn_search.clicked.connect(self.on_global_search)
         
-        self.check_only_messages = QCheckBox("Solo en mensajes")
-        self.btn_clear_search = QPushButton(tr("btn_clear", lang))
-        self.btn_clear_search.setFixedWidth(60)
+        self.check_only_messages = QCheckBox(_t("ide_chk_only_msgs"))
+        self.btn_clear_search = QPushButton(_t("ide_btn_clear"))
+        self.btn_clear_search.setMinimumWidth(80)
         self.btn_clear_search.clicked.connect(self.on_clear_search)
         self.btn_clear_search.setEnabled(False)
         
@@ -753,7 +765,7 @@ class ScriptIDEWidget(QWidget):
         font.setPointSize(11)
         self.editor.setFont(font)
         self.highlighter = FoMTHighlighter(self.editor)
-        self.highlighter.update_colors("light")
+        self.highlighter.update_colors(active_theme_name())
         
         # Minimapa
         self.minimap = CodeMinimap(self)
@@ -772,8 +784,32 @@ class ScriptIDEWidget(QWidget):
         self.console = QTextEdit()
         self.console.setReadOnly(True)
         self.console.setMaximumHeight(120)
-        self.console.setStyleSheet("background-color: #1e1e1e; color: #d4d4d4; font-family: Consolas; border-top: 2px solid #333;")
+        style(
+            self.console,
+            "QTextEdit {{ background-color: {surface}; color: {text}; font-family: Consolas; border-top: 2px solid {border}; }}",
+        )
         layout.addWidget(self.console)
+        self.editor.highlight_current_line()
+
+    def on_theme_changed(self, theme_name):
+        if hasattr(self, "highlighter") and self.highlighter:
+            self.highlighter.update_colors(theme_name)
+        if hasattr(self, "editor") and self.editor:
+            self.editor.highlight_current_line()
+            self.editor.line_number_area.update()
+
+    def refresh_translations(self):
+        main_win = self.window()
+        self.lang = getattr(main_win, "current_lang", self.lang)
+        self.lbl_title.setText(f"<h3>{_t('ide_title')}</h3>")
+        self.btn_new_event.setText("+ " + _t("menu_new"))
+        self.btn_flags.setText(_t("ide_btn_flags"))
+        self.btn_compile.setText(_t("btn_compile_script"))
+        self.btn_ai.setText(_t("ide_btn_copilot"))
+        self.search_input.setPlaceholderText(_t("ide_search_placeholder"))
+        self.btn_search.setText(_t("ide_btn_search"))
+        self.check_only_messages.setText(_t("ide_chk_only_msgs"))
+        self.btn_clear_search.setText(_t("ide_btn_clear"))
 
     def sync_minimap_scroll(self, value):
         max_val = self.editor.verticalScrollBar().maximum()
@@ -788,23 +824,20 @@ class ScriptIDEWidget(QWidget):
     def on_ai_analyze(self):
         """Analiza el código y propone mejoras con explicación y aprobación."""
         code = self.editor.toPlainText()
-        self.console.append("<b style='color:#8e44ad;'>[Copilot]</b> Analizando script actual...")
+        accent_hex = color("accent")
+        success_hex = color("success")
+        self.console.append(f"<b style='color:{accent_hex};'>[AI]</b> {_t('ide_copilot_analyzing')}")
         
         # Simulación de propuesta inteligente
         if "Execute_Movement" in code and "Wait_For_Animation" not in code:
-            explanation = (
-                "He detectado que estás ejecutando movimientos pero no estás esperando a que terminen.\\n\\n"
-                "<b>Proceso:</b> Sin Wait_For_Animation, el script continuará inmediatamente, "
-                "lo que puede causar que los diálogos se superpongan con el movimiento o que la cámara no siga al NPC.\\n\\n"
-                "<b>Mejora:</b> Inyectar 'Wait_For_Animation(NPC_ID);' tras cada movimiento."
-            )
+            explanation = _t("ide_copilot_proposal").replace("\n", "<br>")
             
             msg_box = QMessageBox(self)
-            msg_box.setWindowTitle("Propuesta de Mejora - Copilot")
+            msg_box.setWindowTitle(_t("ide_copilot_title"))
             msg_box.setText(explanation)
             msg_box.setIcon(QMessageBox.Icon.Information)
-            btn_accept = msg_box.addButton("Aceptar Mejoras", QMessageBox.ButtonRole.AcceptRole)
-            msg_box.addButton("Ignorar", QMessageBox.ButtonRole.RejectRole)
+            btn_accept = msg_box.addButton(_t("ide_copilot_accept"), QMessageBox.ButtonRole.AcceptRole)
+            msg_box.addButton(_t("ide_copilot_ignore"), QMessageBox.ButtonRole.RejectRole)
             
             msg_box.exec()
             
@@ -813,9 +846,9 @@ class ScriptIDEWidget(QWidget):
                 new_code = re.sub(r'(Execute_Movement\s*\(\s*"([^"]+)"\s*,\s*[^;]+;)', 
                                   r'\1\n    Wait_For_Animation("\2");', code)
                 self.editor.setPlainText(new_code)
-                self.console.append("<b style='color:#27ae60;'>[Copilot]</b> Mejoras aplicadas con éxito.")
+                self.console.append(f"<b style='color:{success_hex};'>[AI]</b> {_t('ide_copilot_applied')}")
         else:
-            self.console.append("<b style='color:#8e44ad;'>[Copilot]</b> No se encontraron fallos de lógica evidentes. ¡Buen trabajo!")
+            self.console.append(f"<b style='color:{accent_hex};'>[AI]</b> {_t('ide_copilot_ok')}")
 
     def _load_intellisense(self):
         """Carga y configura el motor de autocompletado inteligente."""
@@ -840,7 +873,10 @@ class ScriptIDEWidget(QWidget):
         
         if os.path.exists(lib_path):
             import csv
-            from Banco_de_Datos.opcode_docs import get_opcode_full_tooltip
+            try:
+                from Banco_de_Datos.opcode_docs import get_opcode_full_tooltip
+            except Exception:
+                get_opcode_full_tooltip = None
             try:
                 with open(lib_path, "r", encoding="utf-8") as f:
                     reader = csv.reader(f)
@@ -850,8 +886,11 @@ class ScriptIDEWidget(QWidget):
                         if name:
                             q_item = QStandardItem(name)
                             args = row[4] if len(row) > 4 else ""
-                            # Formatear tooltip localizado con documentación técnica
-                            tip = get_opcode_full_tooltip(name, kind, h_id, args, lang=self.lang)
+                            if get_opcode_full_tooltip:
+                                tip = get_opcode_full_tooltip(name, kind, h_id, args, lang=self.lang)
+                            else:
+                                args_display = f"({args})" if args else "()"
+                                tip = _t("ide_tip_cmd", kind=kind.upper(), id=h_id, name=name, args=args_display)
                             q_item.setToolTip(tip)
                             # Marcar como comando y guardar argumentos
                             q_item.setData("cmd", Qt.ItemDataRole.UserRole) 
@@ -904,7 +943,7 @@ class ScriptIDEWidget(QWidget):
                         q_item.setData(tag, Qt.ItemDataRole.UserRole)
                         q_item.setData(name, Qt.ItemDataRole.EditRole) # Insertamos solo el nombre
                         
-                        q_item.setToolTip(f"ID Real: {real_id} (0x{real_id:04X})\nÍndice Tabla: {itm.index}\nCategoría: {itm.category}")
+                        q_item.setToolTip(_t("ide_tip_item", dec=real_id, hex=f"{real_id:04X}", index=itm.index, category=itm.category))
                         self.completer_model.appendRow(q_item)
             except: pass
 
@@ -922,7 +961,7 @@ class ScriptIDEWidget(QWidget):
                         q_item = QStandardItem(completion_text)
                         q_item.setData("npc", Qt.ItemDataRole.UserRole)
                         q_item.setData(completion_text, Qt.ItemDataRole.EditRole)
-                        q_item.setToolTip(f"ID: {real_id} (0x{real_id:02X})\nRol: {npc.get_translated_role()}")
+                        q_item.setToolTip(_t("ide_tip_npc", dec=real_id, hex=f"{real_id:02X}", role=npc.get_translated_role()))
                         self.completer_model.appendRow(q_item)
                         
                         # Item de rutina para Routine_State_Override
@@ -930,7 +969,7 @@ class ScriptIDEWidget(QWidget):
                         routine_item = QStandardItem(routine_text)
                         routine_item.setData("npc_routine", Qt.ItemDataRole.UserRole)
                         routine_item.setData(routine_text, Qt.ItemDataRole.EditRole)
-                        routine_item.setToolTip(f"Rutina de {name}")
+                        routine_item.setToolTip(_t("ide_tip_routine", name=name))
                         self.completer_model.appendRow(routine_item)
                         
                         # Si es candidata, añadir otro item oculto o duplicado para el filtro de candidatas
@@ -938,7 +977,7 @@ class ScriptIDEWidget(QWidget):
                             cand_item = QStandardItem(completion_text)
                             cand_item.setData("candidate", Qt.ItemDataRole.UserRole)
                             cand_item.setData(completion_text, Qt.ItemDataRole.EditRole)
-                            cand_item.setToolTip(f"ID: {real_id} (0x{real_id:02X})\n[CANDIDATA A MATRIMONIO]")
+                            cand_item.setToolTip(_t("ide_tip_candidate", dec=real_id, hex=f"{real_id:02X}"))
                             self.completer_model.appendRow(cand_item)
             except: pass
             
@@ -948,7 +987,7 @@ class ScriptIDEWidget(QWidget):
                 q_item = QStandardItem(name)
                 q_item.setData("portrait", Qt.ItemDataRole.UserRole)
                 q_item.setData(name, Qt.ItemDataRole.EditRole)
-                q_item.setToolTip(f"Portrait ID: 0x{val:02X} ({val})")
+                q_item.setToolTip(_t("ide_tip_portrait", hex=f"{val:02X}", dec=val))
                 self.completer_model.appendRow(q_item)
                 
         # 7. Añadir nombres de mapas
@@ -957,7 +996,7 @@ class ScriptIDEWidget(QWidget):
                 q_item = QStandardItem(name)
                 q_item.setData("map", Qt.ItemDataRole.UserRole)
                 q_item.setData(name, Qt.ItemDataRole.EditRole)
-                q_item.setToolTip(f"Map ID: 0x{val:02X} ({val})")
+                q_item.setToolTip(_t("ide_tip_map", hex=f"{val:02X}", dec=val))
                 self.completer_model.appendRow(q_item)
 
         # 8. Añadir nombres de animaciones
@@ -966,7 +1005,7 @@ class ScriptIDEWidget(QWidget):
                 q_item = QStandardItem(name)
                 q_item.setData("anim", Qt.ItemDataRole.UserRole)
                 q_item.setData(name, Qt.ItemDataRole.EditRole)
-                q_item.setToolTip(f"Animation ID: 0x{val:03X} ({val})")
+                q_item.setToolTip(_t("ide_tip_anim", hex=f"{val:03X}", dec=val))
                 self.completer_model.appendRow(q_item)
 
         # 9. Temporadas, Clima y Orientaciones (para switches y condiciones)
@@ -1002,7 +1041,7 @@ class ScriptIDEWidget(QWidget):
         completer.setWrapAround(False)
         self.editor.setCompleter(completer)
         
-        self.editor.setPlainText("// Load a script to start editing...")
+        self.editor.setPlainText(_t("ide_initial_comment"))
 
     def closeEvent(self, event):
         if hasattr(self, 'editor') and hasattr(self.editor, 'parse_timer'):
@@ -1020,21 +1059,20 @@ class ScriptIDEWidget(QWidget):
             code, stmts = self.project.event_parser.decompile_to_ui(event_id)
             self.editor.setPlainText(code)
         except Exception as e:
-            self.editor.setPlainText(f"// [Error descompilando evento {event_id}]: {e}")
+            self.editor.setPlainText(f"// [Error {event_id}]: {e}")
 
     def on_new_event_clicked(self):
-        from PyQt6.QtWidgets import QMessageBox
         if not self.project or not getattr(self.project, 'memory', None):
             return
-        new_eid, stub_off, msg = self.project.memory.create_new_event("New Event")
+        new_eid, _stub_off, msg = self.project.memory.create_new_event("New Event")
         if new_eid is None:
-            QMessageBox.warning(self, "Nuevo Evento", f"No se pudo crear el evento:\n{msg}")
+            QMessageBox.warning(self, _t("menu_new"), msg)
             return
         main_win = self.window()
         if hasattr(main_win, 'append_new_event_to_tree'):
             main_win.append_new_event_to_tree(new_eid)
         self.load_event(new_eid)
-        QMessageBox.information(self, "Nuevo Evento Creado", msg)
+        QMessageBox.information(self, _t("msg_success"), msg)
 
     def _open_memory_extend_dialog(self):
         if not self.project:
@@ -1054,19 +1092,24 @@ class ScriptIDEWidget(QWidget):
             code, stmts = self.project.event_parser.decompile_from_offset(clean_off, hint="RomScript")
             self.editor.setPlainText(code)
         except Exception as e:
-            self.editor.setPlainText(f"// [Error descompilando offset 0x{clean_off:06X}]: {e}")
+            self.editor.setPlainText(f"// [Error 0x{clean_off:06X}]: {e}")
         
     def on_compile_clicked(self):
         if self.mode == "bulk_items":
             self.compile_bulk_items()
             return
 
-        if self.current_event_id is None: return
+        if self.current_event_id is None and self.last_offset is None:
+            return
         
         code = self.editor.toPlainText()
         
-        # Obtenemos info del evento actual
-        hint, old_offset = self.project.event_parser.get_event_name_and_offset(self.current_event_id)
+        # Obtenemos info del evento actual o del script por offset
+        if self.current_event_id is not None:
+            hint, old_offset = self.project.event_parser.get_event_name_and_offset(self.current_event_id)
+        else:
+            old_offset = self.last_offset
+            hint = f"MapScript_0x{old_offset:06X}"
         
         # Tamaño original (SI existe el evento en la ROM)
         old_size = 0
@@ -1078,8 +1121,7 @@ class ScriptIDEWidget(QWidget):
         try:
             new_data = self.project.event_parser.compile_text_to_bytecode(code, old_size=old_size)
         except Exception as e:
-            from PyQt6.QtWidgets import QMessageBox
-            QMessageBox.critical(self, "Error de Compilación", f"No se pudo compilar el script:\n{e}")
+            QMessageBox.critical(self, _t("ide_err_compile_title"), _t("ide_err_compile_msg", err=str(e)))
             return
             
         # Llamamos al MemoryManager inteligente
@@ -1131,25 +1173,23 @@ class ScriptIDEWidget(QWidget):
                 
             mode_prefix = f"Script 0x{old_offset:06X}"
         
-        from PyQt6.QtWidgets import QMessageBox
-        lang = self.lang
-        
-        status_msg = "Edición In-Place (Espacio Original)" if new_offset == old_offset else "Escritura en Espacio Libre (Repunteo)"
+        status_msg = _t("ide_mode_inplace") if new_offset == old_offset else _t("ide_mode_repoint")
         status_msg = f"[{mode_prefix}] {status_msg}"
         
         QMessageBox.information(
-            self, 
-            "Compilación y Repunteo Exitoso",
-            f"El script ha sido procesado e inyectado en la ROM.\\n\\n"
-            f"Modo: {status_msg}\\n"
-            f"Offset Actual: 0x{new_offset:08X}\\n"
-            f"Tamaño Original: {old_size} bytes\\n"
-            f"Tamaño Nuevo: {len(new_data)} bytes"
+            self,
+            _t("ide_compile_ok_title"),
+            _t(
+                "ide_compile_ok_msg",
+                mode=status_msg,
+                offset=f"{new_offset:08X}",
+                old_size=old_size,
+                new_size=len(new_data),
+            ),
         )
 
     def compile_bulk_items(self):
         """Parser masivo para Ítems, Comidas y Herramientas por separado."""
-        from PyQt6.QtWidgets import QMessageBox
         text = self.editor.toPlainText()
         lines = text.split("\n")
         
@@ -1193,9 +1233,11 @@ class ScriptIDEWidget(QWidget):
                     current_item.save_desc_in_place(new_desc)
                     changes_count += 1
 
-        QMessageBox.information(self, f"Guardado Finalizado", 
-                                f"Se han procesado {changes_count} cambios en la categoría {target_category}.\n"
-                                "Los punteros se han actualizado en sus tablas siguiendo el mapeo del CSV.")
+        QMessageBox.information(
+            self,
+            _t("ide_bulk_saved_title"),
+            _t("ide_bulk_saved_msg", count=changes_count, category=target_category),
+        )
         
         # Refrescar el ItemEditor si está abierto
         main_win = self.window()
@@ -1206,14 +1248,11 @@ class ScriptIDEWidget(QWidget):
         # Lógica para alternar el modo debug (Calendario -> Script 0x080E)
         success, state = self.project.memory.toggle_debug_mode()
         
-        from PyQt6.QtWidgets import QMessageBox
-        lang = self.lang
-        
         if success:
-            msg = "Activado" if state else "Desactivado"
-            QMessageBox.information(self, tr('btn_debug_mode', lang), f"Modo Debug {msg} correctamente.")
+            state_txt = _t("app_state_enabled" if state else "app_state_disabled")
+            QMessageBox.information(self, _t('btn_debug_mode'), _t('ide_debug_ok', state=state_txt))
         else:
-            QMessageBox.warning(self, tr('btn_debug_mode', lang), "No se pudo encontrar el script del calendario en la ROM.")
+            QMessageBox.warning(self, _t('btn_debug_mode'), _t('ide_debug_fail'))
 
     def on_global_search(self):
         """Busca una cadena de texto en todos los eventos de la ROM usando hilos."""
@@ -1225,7 +1264,7 @@ class ScriptIDEWidget(QWidget):
         event_ids = list(range(1, count + 1))
         
         from PyQt6.QtWidgets import QProgressDialog
-        self.search_progress = QProgressDialog("Buscando en eventos (Multi-thread)...", "Cancelar", 0, len(event_ids), self)
+        self.search_progress = QProgressDialog(_t("ide_search_progress"), _t("btn_cancel"), 0, len(event_ids), self)
         self.search_progress.setWindowModality(Qt.WindowModality.WindowModal)
         
         self.worker = SearchWorker(query, self.project, event_ids, only_messages)
@@ -1244,11 +1283,13 @@ class ScriptIDEWidget(QWidget):
             if hasattr(main_window, 'filter_events'):
                 main_window.filter_events(results)
             
-            from PyQt6.QtWidgets import QMessageBox
-            QMessageBox.information(self, "Resultados de Búsqueda", f"Se encontró '{self.search_input.text()}' en {len(results)} eventos.\n\nLos resultados se han filtrado en el explorador de la izquierda.")
+            QMessageBox.information(
+                self,
+                _t("ide_search_title"),
+                _t("ide_search_found", query=self.search_input.text(), count=len(results)),
+            )
         else:
-            from PyQt6.QtWidgets import QMessageBox
-            QMessageBox.warning(self, "Búsqueda", "No se encontraron coincidencias.")
+            QMessageBox.warning(self, _t("ide_search_none_title"), _t("ide_search_none_msg"))
 
     def on_clear_search(self):
         """Limpia el filtro de búsqueda y restaura la lista de eventos completa."""

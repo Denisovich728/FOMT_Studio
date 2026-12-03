@@ -33,6 +33,8 @@ from PyQt6.QtCore import Qt, QSize, QRect, pyqtSignal, QPoint
 from Nucleos_Positronicos.Nucleo_de_Mapas.mapas import (
     MapHeader, Warp, ScriptTrigger, MOVEMENT_LABELS
 )
+from Consola_de_Comando.i18n import t as _t
+from Consola_de_Comando.themes import style
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -312,10 +314,14 @@ class MapCanvas(QWidget):
 #  Diálogo de Warp (Añadir / Editar)
 # ─────────────────────────────────────────────────────────────────────────────
 class WarpDialog(QDialog):
-    def __init__(self, target=None, map_names: list[str] = [], parent=None):
+    def __init__(self, target=None, map_names: list[str] | None = None, parent=None):
         super().__init__(parent)
         is_script = isinstance(target, ScriptTrigger)
-        self.setWindowTitle("Script Trigger" if is_script else ("Warp" if target else "Nuevo Warp"))
+        self.setWindowTitle(
+            _t("maped_script_trigger")
+            if is_script
+            else (_t("maped_warp_edit") if target else _t("maped_warp_new"))
+        )
         self.resize(300, 220)
 
         # Usamos duck typing, ambos (Warp y ScriptTrigger) tienen x, y, script_id, metadata
@@ -334,12 +340,12 @@ class WarpDialog(QDialog):
         
         self.edit_meta = QLineEdit()
         self.edit_meta.setText(t.metadata.hex().upper())
-        self.edit_meta.setPlaceholderText("Ej. 00000000")
+        self.edit_meta.setPlaceholderText(_t("maped_meta_placeholder"))
 
         form.addRow("X:", self.spin_x)
         form.addRow("Y:", self.spin_y)
-        form.addRow("Script ID (Hex):", self.spin_script)
-        form.addRow("Metadata (4 bytes Hex):", self.edit_meta)
+        form.addRow(_t("maped_lbl_script_id"), self.spin_script)
+        form.addRow(_t("maped_lbl_metadata"), self.edit_meta)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
@@ -363,7 +369,7 @@ class WarpDialog(QDialog):
 class BehaviorDictDialog(QDialog):
     def __init__(self, map_header, project, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Gestor de Comportamientos (Triggers)")
+        self.setWindowTitle(_t("maped_dict_title"))
         self.resize(400, 300)
         self.map_header = map_header
         self.project = project
@@ -374,7 +380,7 @@ class BehaviorDictDialog(QDialog):
         layout = QVBoxLayout(self)
         
         top_lay = QHBoxLayout()
-        top_lay.addWidget(QLabel("Índice de Colisión (Hex):"))
+        top_lay.addWidget(QLabel(_t("maped_col_index")))
         self.combo_index = QComboBox()
         for i in range(256):
             self.combo_index.addItem(f"0x{i:02X}")
@@ -384,17 +390,17 @@ class BehaviorDictDialog(QDialog):
         
         # Edit Form
         form = QFormLayout()
-        self.chk_solid = QCheckBox("Sólido (No caminable)")
+        self.chk_solid = QCheckBox(_t("maped_chk_solid"))
         self.spin_script = QSpinBox()
         self.spin_script.setRange(0, 0xFFFF)
         self.spin_script.setDisplayIntegerBase(16)
         self.spin_script.setPrefix("0x")
         
-        self.chk_immediate = QCheckBox("Modo Inmediato (Script directo en ID)")
+        self.chk_immediate = QCheckBox(_t("maped_chk_immediate"))
         
         form.addRow(self.chk_solid)
         form.addRow(self.chk_immediate)
-        form.addRow("Script ID / Offset Array:", self.spin_script)
+        form.addRow(_t("maped_lbl_script_offset"), self.spin_script)
         layout.addLayout(form)
         
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
@@ -454,10 +460,10 @@ class BehaviorDictDialog(QDialog):
         
         ok = self.map_header.save_behavior_dict_to_rom(self.project, bytes(self.dict_data))
         if ok:
-            QMessageBox.information(self, "Éxito", "Diccionario de comportamientos guardado y/o repunteado.")
+            QMessageBox.information(self, _t("msg_success"), _t("maped_dict_saved"))
             self.accept()
         else:
-            QMessageBox.critical(self, "Error", "No se pudo guardar ni repuntear el diccionario.")
+            QMessageBox.critical(self, _t("msg_error"), _t("maped_dict_save_err"))
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -480,39 +486,44 @@ class PropertiesPanel(QWidget):
         layout = QVBoxLayout(self)
 
         # — Info del mapa —
-        self.grp_map = QGroupBox("Mapa")
+        self.grp_map = QGroupBox(_t("maped_grp_map"))
         form_map = QFormLayout(self.grp_map)
         self.lbl_id   = QLabel("—")
         self.lbl_size = QLabel("—")
         self.lbl_ts   = QLabel("—")
-        form_map.addRow("ID:",         self.lbl_id)
-        form_map.addRow("Tamaño:",     self.lbl_size)
-        form_map.addRow("Tileset ID:", self.lbl_ts)
+        self.lbl_size_row = QLabel(_t("maped_lbl_size"))
+        self.lbl_ts_row = QLabel(_t("maped_lbl_tileset"))
+        form_map.addRow("ID:", self.lbl_id)
+        form_map.addRow(self.lbl_size_row, self.lbl_size)
+        form_map.addRow(self.lbl_ts_row, self.lbl_ts)
         layout.addWidget(self.grp_map)
 
         # — Elemento seleccionado —
-        self.grp_elem = QGroupBox("Elemento seleccionado")
+        self.grp_elem = QGroupBox(_t("maped_grp_elem"))
         self.form_elem = QFormLayout(self.grp_elem)
         self.lbl_type = QLabel("—")
         self.lbl_pos  = QLabel("—")
         self.lbl_dest = QLabel("—")
-        self.btn_go_script = QPushButton("🔗 Ver Script")
+        self.btn_go_script = QPushButton(_t("maped_btn_view_script"))
         self.btn_go_script.setEnabled(False)
         self.btn_go_script.clicked.connect(self._on_go_script)
         
-        self.form_elem.addRow("Tipo:",    self.lbl_type)
-        self.form_elem.addRow("Pos:",     self.lbl_pos)
-        self.form_elem.addRow("Destino:", self.lbl_dest)
+        self.lbl_type_row = QLabel(_t("maped_lbl_type"))
+        self.lbl_pos_row = QLabel(_t("maped_lbl_pos"))
+        self.lbl_dest_row = QLabel(_t("maped_lbl_dest"))
+        self.form_elem.addRow(self.lbl_type_row, self.lbl_type)
+        self.form_elem.addRow(self.lbl_pos_row, self.lbl_pos)
+        self.form_elem.addRow(self.lbl_dest_row, self.lbl_dest)
         self.form_elem.addRow(self.btn_go_script)
         layout.addWidget(self.grp_elem)
 
         # — CRUD de Triggers —
-        self.grp_triggers = QGroupBox("Gestión de Triggers")
+        self.grp_triggers = QGroupBox(_t("maped_grp_triggers"))
         btn_lay = QHBoxLayout(self.grp_triggers)
-        self.btn_add_warp   = QPushButton("+ Tr. Losa")
-        self.btn_add_script = QPushButton("+ Tr. Interacción")
-        self.btn_edit_warp  = QPushButton("✎ Editar")
-        self.btn_del_warp   = QPushButton("✕ Borrar")
+        self.btn_add_warp   = QPushButton(_t("maped_btn_add_warp"))
+        self.btn_add_script = QPushButton(_t("maped_btn_add_script"))
+        self.btn_edit_warp  = QPushButton(_t("maped_btn_edit"))
+        self.btn_del_warp   = QPushButton(_t("maped_btn_delete"))
         self.btn_edit_warp.setEnabled(False)
         self.btn_del_warp.setEnabled(False)
         btn_lay.addWidget(self.btn_add_warp)
@@ -522,14 +533,13 @@ class PropertiesPanel(QWidget):
         layout.addWidget(self.grp_triggers)
 
         # — Gestor de Diccionario —
-        self.btn_open_dict = QPushButton("📖 Gestor de Comportamientos")
-        self.btn_open_dict.setStyleSheet("background-color:#004080; color:white; font-weight:bold; padding:4px;")
+        self.btn_open_dict = QPushButton(_t("maped_btn_behavior_mgr"))
+        self.btn_open_dict.setProperty("variant", "secondary")
         layout.addWidget(self.btn_open_dict)
 
         # — Guardar en ROM —
-        self.btn_save_rom = QPushButton("💾 Guardar en ROM")
-        self.btn_save_rom.setStyleSheet(
-            "background-color:#1a6b1a; color:white; font-weight:bold; padding:4px;")
+        self.btn_save_rom = QPushButton(_t("maped_btn_save_rom"))
+        self.btn_save_rom.setProperty("variant", "primary")
         layout.addWidget(self.btn_save_rom)
 
         layout.addStretch()
@@ -542,6 +552,25 @@ class PropertiesPanel(QWidget):
         self.btn_open_dict.clicked.connect(self._on_open_dict)
         self.btn_save_rom.clicked.connect(self._on_save_rom)
 
+    def refresh_translations(self):
+        self.grp_map.setTitle(_t("maped_grp_map"))
+        self.lbl_size_row.setText(_t("maped_lbl_size"))
+        self.lbl_ts_row.setText(_t("maped_lbl_tileset"))
+        self.grp_elem.setTitle(_t("maped_grp_elem"))
+        self.btn_go_script.setText(_t("maped_btn_view_script"))
+        self.lbl_type_row.setText(_t("maped_lbl_type"))
+        self.lbl_pos_row.setText(_t("maped_lbl_pos"))
+        self.lbl_dest_row.setText(_t("maped_lbl_dest"))
+        self.grp_triggers.setTitle(_t("maped_grp_triggers"))
+        self.btn_add_warp.setText(_t("maped_btn_add_warp"))
+        self.btn_add_script.setText(_t("maped_btn_add_script"))
+        self.btn_edit_warp.setText(_t("maped_btn_edit"))
+        self.btn_del_warp.setText(_t("maped_btn_delete"))
+        self.btn_open_dict.setText(_t("maped_btn_behavior_mgr"))
+        self.btn_save_rom.setText(_t("maped_btn_save_rom"))
+        if self.editor.current_map:
+            self.update_map_info(self.editor.current_map)
+
     def _on_open_dict(self):
         m = self.editor.current_map
         if not m: return
@@ -552,7 +581,7 @@ class PropertiesPanel(QWidget):
     # ── Actualizar info del mapa ─────────────────────────────
     def update_map_info(self, m: MapHeader):
         self.lbl_id.setText(str(m.map_id))
-        self.lbl_size.setText(f"{m.width} × {m.height} tiles")
+        self.lbl_size.setText(_t("maped_size_tiles", w=m.width, h=m.height))
         self.lbl_ts.setText(str(m.tileset_id))
 
     # ── Actualizar elemento seleccionado ─────────────────────
@@ -593,7 +622,7 @@ class PropertiesPanel(QWidget):
         if not m:
             return
         dlg = WarpDialog(parent=self)
-        dlg.setWindowTitle("Nuevo Trigger de Losa")
+        dlg.setWindowTitle(_t("maped_new_warp_trigger"))
         if dlg.exec() == QDialog.DialogCode.Accepted:
             import struct
             x, y, sid, meta = dlg.get_values()
@@ -608,7 +637,7 @@ class PropertiesPanel(QWidget):
         if not m:
             return
         dlg = WarpDialog(parent=self)
-        dlg.setWindowTitle("Nuevo Trigger de Interacción")
+        dlg.setWindowTitle(_t("maped_new_int_trigger"))
         if dlg.exec() == QDialog.DialogCode.Accepted:
             import struct
             x, y, sid, meta = dlg.get_values()
@@ -642,8 +671,9 @@ class PropertiesPanel(QWidget):
             return
         tipo = "Warp" if isinstance(self._target, Warp) else "Script"
         reply = QMessageBox.question(
-            self, f"Eliminar {tipo}",
-            f"¿Eliminar {tipo} #{self._target.id} en ({self._target.x},{self._target.y})?",
+            self,
+            _t("maped_del_title", kind=tipo),
+            _t("maped_del_confirm", kind=tipo, id=self._target.id, x=self._target.x, y=self._target.y),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
         )
         if reply == QMessageBox.StandardButton.Yes:
@@ -663,11 +693,11 @@ class PropertiesPanel(QWidget):
         ok1 = m.save_warps_to_rom(self.editor.project)
         ok2 = m.save_layout_to_rom(self.editor.project)
         if ok1 and ok2:
-            QMessageBox.information(self, "Guardado", "Objetos y Layout guardados en la ROM.")
+            QMessageBox.information(self, _t("maped_saved_title"), _t("maped_saved_ok"))
         elif ok1 or ok2:
-            QMessageBox.warning(self, "Guardado Parcial", "Se guardaron algunos datos pero otros fallaron.")
+            QMessageBox.warning(self, _t("maped_saved_partial_title"), _t("maped_saved_partial"))
         else:
-            QMessageBox.warning(self, "Error", "No se pudo guardar nada en la ROM.")
+            QMessageBox.warning(self, _t("msg_error"), _t("maped_saved_fail"))
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -719,7 +749,7 @@ class MapEditorWidget(QWidget):
         # Canvas se crea PRIMERO para que _build_toolbar pueda conectar sus señales
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(False)
-        self.scroll.setStyleSheet("background:#1a1a1a;")
+        style(self.scroll, "QScrollArea {{ background-color: {bg}; border: 1px solid {border}; }}")
         from PyQt6.QtWidgets import QSizePolicy
         self.scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.canvas = MapCanvas(self)
@@ -771,14 +801,15 @@ class MapEditorWidget(QWidget):
         tb.addSpacing(12)
 
         # Overlay layers
-        self.btn_col = toggle_btn("Col 0/1", True, self._toggle_col)
-        self.btn_w   = toggle_btn("Losa (W)", True, self._toggle_warps)
-        self.btn_s   = toggle_btn("Int. (S)", True, self._toggle_scripts)
+        self.btn_col = toggle_btn(_t("maped_btn_col"), True, self._toggle_col)
+        self.btn_w   = toggle_btn(_t("maped_btn_warp"), True, self._toggle_warps)
+        self.btn_s   = toggle_btn(_t("maped_btn_script"), True, self._toggle_scripts)
 
         tb.addSpacing(12)
 
         # Zoom
-        tb.addWidget(QLabel("Zoom:"))
+        self.lbl_zoom = QLabel(_t("spr_zoom"))
+        tb.addWidget(self.lbl_zoom)
         self.btn_zoom_in  = QPushButton("+"); self.btn_zoom_in.setFixedWidth(28)
         self.btn_zoom_out = QPushButton("−"); self.btn_zoom_out.setFixedWidth(28)
         self.btn_zoom_in.clicked.connect(lambda: setattr(self.canvas, 'zoom', self.canvas.zoom + 1))
@@ -789,11 +820,25 @@ class MapEditorWidget(QWidget):
         tb.addStretch()
 
         # Coordenadas hover
-        self.lbl_coords = QLabel("Tile: —")
+        self._last_tile = None
+        self.lbl_coords = QLabel(_t("maped_tile_none"))
         tb.addWidget(self.lbl_coords)
-        self.canvas.tileClicked.connect(
-            lambda tx, ty: self.lbl_coords.setText(f"Tile: ({tx},{ty})")
-        )
+        self.canvas.tileClicked.connect(self._on_tile_coords_clicked)
+
+    def _on_tile_coords_clicked(self, tx: int, ty: int):
+        self._last_tile = (tx, ty)
+        self.lbl_coords.setText(_t("maped_tile_coords", x=tx, y=ty))
+
+    def refresh_translations(self):
+        self.btn_col.setText(_t("maped_btn_col"))
+        self.btn_w.setText(_t("maped_btn_warp"))
+        self.btn_s.setText(_t("maped_btn_script"))
+        self.lbl_zoom.setText(_t("spr_zoom"))
+        if self._last_tile is not None:
+            self.lbl_coords.setText(_t("maped_tile_coords", x=self._last_tile[0], y=self._last_tile[1]))
+        else:
+            self.lbl_coords.setText(_t("maped_tile_none"))
+        self.props.refresh_translations()
 
     def _toggle_bg(self, idx, state):
         self.show_bg[idx] = state

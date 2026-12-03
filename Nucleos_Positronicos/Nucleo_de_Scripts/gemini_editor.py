@@ -13,6 +13,8 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt, QThread, pyqtSignal, QSettings
 from PyQt6.QtGui import QTextCursor
+from Consola_de_Comando.i18n import t as _t
+from Consola_de_Comando.themes import style
 
 class GeminiAIThread(QThread):
     finished = pyqtSignal(str)
@@ -33,8 +35,8 @@ class GeminiAIThread(QThread):
             genai.configure(api_key=self.api_key)
             model = genai.GenerativeModel(self.model_name)
             
-            # --- PROTOCOLO ARCHIMEDES (Handshake de Pi) ---
-            self.status.emit("Sincronizando nexo mediante Protocolo Archimedes...")
+            # --- PROTOCOLO ARCHIMEDES (Verificación de conexión) ---
+            self.status.emit("Verificando conexión con el servicio de IA...")
             if not self.perform_handshake(model, "3.1415", "92"): return
             if not self.perform_handshake(model, "3.14159265", "35"): return
             if not self.perform_handshake(model, "3.141592653589", "79"): return
@@ -131,8 +133,8 @@ class GeminiEditorWidget(QWidget):
         layout.setSpacing(10)
         
         # --- Grupo de Configuración ---
-        config_group = QGroupBox("CONFIGURACIÓN DEL NEXO")
-        config_layout = QVBoxLayout(config_group)
+        self.config_group = QGroupBox(_t("gem_grp_config"))
+        config_layout = QVBoxLayout(self.config_group)
         
         self.model_combo = QComboBox()
         self.model_combo.addItems([
@@ -141,53 +143,59 @@ class GeminiEditorWidget(QWidget):
             "gemini-1.5-pro",
             "gemini-2.0-flash-exp"
         ])
-        config_layout.addWidget(QLabel("Modelo:"))
+        self.lbl_model = QLabel(_t("gem_model"))
+        config_layout.addWidget(self.lbl_model)
         config_layout.addWidget(self.model_combo)
         
         self.api_key_edit = QLineEdit()
         self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
         self.api_key_edit.setPlaceholderText("API KEY")
-        config_layout.addWidget(QLabel("API Key:"))
+        self.lbl_api_key = QLabel(_t("gem_api_key"))
+        config_layout.addWidget(self.lbl_api_key)
         config_layout.addWidget(self.api_key_edit)
         
         self.lang_combo = QComboBox()
         self.lang_combo.addItems(["Español", "English", "Português", "Français", "Deutsch", "Italiano"])
-        config_layout.addWidget(QLabel("Idioma Destino:"))
+        self.lbl_target_lang = QLabel(_t("gem_target_lang"))
+        config_layout.addWidget(self.lbl_target_lang)
         config_layout.addWidget(self.lang_combo)
         
-        layout.addWidget(config_group)
+        layout.addWidget(self.config_group)
         
         # --- Consola de Salida ---
-        console_group = QGroupBox("AETHER TERMINAL OUTPUT")
-        console_layout = QVBoxLayout(console_group)
+        self.console_group = QGroupBox(_t("gem_console_title"))
+        console_layout = QVBoxLayout(self.console_group)
         self.console = QTextEdit()
         self.console.setReadOnly(True)
-        self.console.setStyleSheet("background-color: #000a12; color: #00ffff; font-family: 'Courier New'; font-size: 10pt;")
+        style(
+            self.console,
+            "QTextEdit {{ background-color: {bg}; color: {text}; border: 1px solid {border}; font-family: 'Courier New'; font-size: 10pt; }}",
+        )
         self.console.setMinimumHeight(200)
         console_layout.addWidget(self.console)
-        layout.addWidget(console_group)
+        layout.addWidget(self.console_group)
         
         # --- Controles ---
-        self.btn_translate = QPushButton("INICIAR OMNISCIENCIA")
+        self.btn_translate = QPushButton(_t("gem_btn_translate"))
         self.btn_translate.clicked.connect(self.start_translation_flow)
-        self.btn_translate.setStyleSheet("height: 40px; font-weight: bold; background-color: #004d40; color: white;")
+        self.btn_translate.setProperty("variant", "primary")
         layout.addWidget(self.btn_translate)
         
         self.progress = QProgressBar()
         self.progress.setFixedHeight(10)
         layout.addWidget(self.progress)
         
-        self.lbl_context = QLabel("Contexto detectado: Ninguno")
-        self.lbl_context.setStyleSheet("color: #00ffff; font-weight: bold;")
+        self.lbl_context = QLabel(_t("gem_context_none"))
+        style(self.lbl_context, "QLabel {{ color: {accent}; font-weight: bold; }}")
         layout.addWidget(self.lbl_context)
         
-        self.btn_refresh = QPushButton("REFRESCAR CONTEXTO")
+        self.btn_refresh = QPushButton(_t("gem_btn_refresh"))
         self.btn_refresh.clicked.connect(self.refresh_context)
         layout.addWidget(self.btn_refresh)
 
         # --- MEGA BATCH CONTROLS ---
-        mega_group = QGroupBox("MODO OMNISCIENCIA MASIVA (BETA)")
-        mega_layout = QVBoxLayout(mega_group)
+        self.mega_group = QGroupBox(_t("gem_grp_mass"))
+        mega_layout = QVBoxLayout(self.mega_group)
         
         range_layout = QHBoxLayout()
         self.spin_start = QSpinBox()
@@ -199,39 +207,60 @@ class GeminiEditorWidget(QWidget):
         self.spin_batch = QSpinBox()
         self.spin_batch.setRange(1, 50)
         self.spin_batch.setValue(10)
-        self.spin_batch.setToolTip("Tamaño del lote (Items por cada envío a la IA)")
+        self.spin_batch.setToolTip(_t("gem_batch_tip"))
         
-        range_layout.addWidget(QLabel("Desde:"))
+        self.lbl_from = QLabel(_t("gem_from"))
+        self.lbl_to = QLabel(_t("gem_to"))
+        self.lbl_batch = QLabel(_t("gem_batch"))
+        range_layout.addWidget(self.lbl_from)
         range_layout.addWidget(self.spin_start)
-        range_layout.addWidget(QLabel("Hasta:"))
+        range_layout.addWidget(self.lbl_to)
         range_layout.addWidget(self.spin_end)
-        range_layout.addWidget(QLabel("Lote:"))
+        range_layout.addWidget(self.lbl_batch)
         range_layout.addWidget(self.spin_batch)
         mega_layout.addLayout(range_layout)
         
-        self.btn_mega_events = QPushButton("AUTO-TRADUCIR RANGO DE EVENTOS")
+        self.btn_mega_events = QPushButton(_t("gem_btn_mass_events"))
         self.btn_mega_events.clicked.connect(self.start_mega_event_batch)
-        self.btn_mega_events.setStyleSheet("background-color: #311b92; color: white; font-weight: bold;")
+        self.btn_mega_events.setProperty("variant", "secondary")
         mega_layout.addWidget(self.btn_mega_events)
         
-        self.btn_mega_items = QPushButton("AUTO-TRADUCIR TODOS LOS ÍTEMS")
+        self.btn_mega_items = QPushButton(_t("gem_btn_mass_items"))
         self.btn_mega_items.clicked.connect(self.start_mega_item_batch)
-        self.btn_mega_items.setStyleSheet("background-color: #1a237e; color: white; font-weight: bold;")
+        self.btn_mega_items.setProperty("variant", "secondary")
         mega_layout.addWidget(self.btn_mega_items)
 
-        self.btn_stop_mega = QPushButton("DETENER OMNISCIENCIA")
+        self.btn_stop_mega = QPushButton(_t("gem_btn_stop"))
         self.btn_stop_mega.clicked.connect(self.stop_mega_batch)
-        self.btn_stop_mega.setStyleSheet("background-color: #b71c1c; color: white; font-weight: bold;")
+        self.btn_stop_mega.setProperty("variant", "danger")
         self.btn_stop_mega.setEnabled(False)
         mega_layout.addWidget(self.btn_stop_mega)
         
-        layout.addWidget(mega_group)
+        layout.addWidget(self.mega_group)
         
         scroll.setWidget(content_widget)
         main_layout.addWidget(scroll)
         
         # Tamaño sugerido para el panel lateral
         self.setMinimumWidth(250)
+
+    def refresh_translations(self):
+        self.config_group.setTitle(_t("gem_grp_config"))
+        self.lbl_model.setText(_t("gem_model"))
+        self.lbl_api_key.setText(_t("gem_api_key"))
+        self.lbl_target_lang.setText(_t("gem_target_lang"))
+        self.console_group.setTitle(_t("gem_console_title"))
+        self.btn_translate.setText(_t("gem_btn_translate"))
+        self.btn_refresh.setText(_t("gem_btn_refresh"))
+        self.mega_group.setTitle(_t("gem_grp_mass"))
+        self.spin_batch.setToolTip(_t("gem_batch_tip"))
+        self.lbl_from.setText(_t("gem_from"))
+        self.lbl_to.setText(_t("gem_to"))
+        self.lbl_batch.setText(_t("gem_batch"))
+        self.btn_mega_events.setText(_t("gem_btn_mass_events"))
+        self.btn_mega_items.setText(_t("gem_btn_mass_items"))
+        self.btn_stop_mega.setText(_t("gem_btn_stop"))
+        self.refresh_context()
 
     def refresh_context(self):
         """Detecta qué editor está activo para ajustar la omnisciencia."""
@@ -244,16 +273,16 @@ class GeminiEditorWidget(QWidget):
         from Nucleos_Positronicos.Nucleo_de_Aldeanos.npc_editor import NpcEditorWidget
         
         if isinstance(w, ScriptIDEWidget):
-            self.lbl_context.setText("Contexto detectado: Script (SlipSpace IDE)")
+            self.lbl_context.setText(_t("gem_ctx_script"))
             self.current_context = "script"
         elif isinstance(w, ItemEditorWidget):
-            self.lbl_context.setText("Contexto detectado: Editor de Ítems")
+            self.lbl_context.setText(_t("gem_ctx_items"))
             self.current_context = "item"
         elif isinstance(w, NpcEditorWidget):
-            self.lbl_context.setText("Contexto detectado: Editor de Personajes")
+            self.lbl_context.setText(_t("gem_ctx_chars"))
             self.current_context = "npc"
         else:
-            self.lbl_context.setText("Contexto detectado: General (Omnisciencia activada)")
+            self.lbl_context.setText(_t("gem_ctx_general"))
             self.current_context = "bulk"
 
     def load_settings(self):
@@ -275,7 +304,7 @@ class GeminiEditorWidget(QWidget):
 
     def stop_mega_batch(self):
         self.mega_stop_requested = True
-        self.log("[SISTEMA] Solicitud de detención enviada. Terminando lote actual...")
+        self.log(_t("gem_sys_stop"))
         self.btn_stop_mega.setEnabled(False)
 
     def start_mega_event_batch(self):
@@ -285,7 +314,7 @@ class GeminiEditorWidget(QWidget):
         self.current_mega_id = self.spin_start.value()
         self.mega_end_id = self.spin_end.value()
         self.mega_mode = "events"
-        self.log(f"Iniciando MEGABATCH de EVENTOS: {self.current_mega_id} -> {self.mega_end_id}")
+        self.log(f"Iniciando lote masivo de eventos: {self.current_mega_id} -> {self.mega_end_id}")
         self.process_next_mega_item()
 
     def start_mega_item_batch(self):
@@ -296,22 +325,25 @@ class GeminiEditorWidget(QWidget):
         self.mega_mode = "items"
         self.mega_items = self.project.item_parser.scan_foods()
         self.mega_end_id = len(self.mega_items) - 1
-        self.log(f"Iniciando MEGABATCH de ÍTEMS: Total {len(self.mega_items)}")
+        self.log(f"Iniciando lote masivo de objetos: total {len(self.mega_items)}")
         self.process_next_mega_item()
 
     def process_next_mega_item(self):
         if self.mega_stop_requested:
-            self.log("[SISTEMA] Omnisciencia DETENIDA por el usuario.")
+            self.log(_t("gem_sys_stopped"))
             self.btn_stop_mega.setEnabled(False)
             return
 
         if self.current_mega_id > self.mega_end_id:
-            self.log("MEGABATCH FINALIZADO CON ÉXITO.")
+            self.log(_t("gem_sys_done"))
             self.btn_stop_mega.setEnabled(False)
             return
 
-        api_key = self.api_key_edit.text()
-        if not api_key: return
+        api_key = self.api_key_edit.text().strip()
+        if not api_key:
+            self.log(_t("gem_need_key"))
+            self.btn_stop_mega.setEnabled(False)
+            return
 
         matches = []
         system_prompt = ""
@@ -381,10 +413,20 @@ class GeminiEditorWidget(QWidget):
 
         thread = GeminiAIThread(api_key, self.model_combo.currentText(), system_prompt, matches)
         self._active_threads.append(thread)
-        
+
+        def _cleanup_thread():
+            sender = self.sender()
+            if sender in self._active_threads:
+                self._active_threads.remove(sender)
+
+        def _on_mega_error(err_msg, eid=self.current_mega_id):
+            _cleanup_thread()
+            self.log(f"[{_t('msg_error')}] ID {eid}: {err_msg}")
+            self.btn_stop_mega.setEnabled(False)
+
         thread.finished.connect(self.on_mega_success)
-        thread.finished.connect(lambda: self._active_threads.remove(self.sender()) if self.sender() in self._active_threads else None)
-        thread.error.connect(lambda e: self.log(f"Error en ID {self.current_mega_id}: {e}"))
+        thread.finished.connect(_cleanup_thread)
+        thread.error.connect(_on_mega_error)
         thread.start()
 
     def on_mega_success(self, result_json):
@@ -469,7 +511,7 @@ class GeminiEditorWidget(QWidget):
     def start_translation_flow(self):
         api_key = self.api_key_edit.text()
         if not api_key:
-            QMessageBox.warning(self, "Error", "Se requiere una API Key de Gemini.")
+            QMessageBox.warning(self, _t("msg_error"), _t("gem_need_key"))
             return
             
         self.save_settings()
@@ -494,8 +536,8 @@ class GeminiEditorWidget(QWidget):
                 matches = [("ITEM_NAME", item.name_str), ("ITEM_DESC", item.desc_str)]
                 self.target_widget = editor
         elif self.current_context == "bulk":
-            # OMNISCIENCIA: Traducir todos los nombres de ítems
-            self.log("Activando Omnisciencia: Escaneando base de datos de Ítems y Herramientas...")
+            # Análisis contextual masivo de objetos
+            self.log("Escaneando base de datos de objetos y herramientas...")
             items = self.project.item_parser.scan_foods()
             matches = [(f"ITEM_NAME_{i}", itm.name_str) for i, itm in enumerate(items)]
             self.target_widget = "bulk_items"
@@ -504,7 +546,7 @@ class GeminiEditorWidget(QWidget):
             self.log("No se detectaron datos válidos para traducir en este contexto.")
             return
 
-        self.log(f"Omnisciencia Iniciada: Procesando {len(matches)} entradas...")
+        self.log(f"Traducción iniciada: procesando {len(matches)} entradas...")
         self.log(f"Modo: {self.current_context.upper()}")
         
         system_prompt = rf"""Hola Gemini. Necesito ayuda con estas traducciones desde un IDE personalizado (SlipSpace Engine) que no entiende otra forma de devolver el texto. Soy una persona que no entiende inglés y está algo ocupada, ¿podrías ayudarme?
@@ -530,7 +572,7 @@ class GeminiEditorWidget(QWidget):
         self.thread = GeminiAIThread(api_key, self.model_combo.currentText(), system_prompt, matches)
         self.thread.finished.connect(lambda r: self.on_translation_success(r, self.target_widget))
         self.thread.status.connect(self.log)
-        self.thread.error.connect(lambda e: QMessageBox.critical(self, "Error IA", e))
+        self.thread.error.connect(lambda e: QMessageBox.critical(self, _t("gem_ai_error"), e))
         self.thread.start()
 
     def on_translation_success(self, result_json, target):
@@ -538,7 +580,7 @@ class GeminiEditorWidget(QWidget):
         import re
         results = json.loads(result_json)
         
-        self.log("Traducción completada. Aplicando omnisciencia...")
+        self.log("Traducción completada. Aplicando cambios...")
         
         if self.current_context == "script":
             ide = target
@@ -571,6 +613,6 @@ class GeminiEditorWidget(QWidget):
                         itm.name_str = r_text
                         # Aquí se podría disparar itm.save_name_in_place(r_text) si se desea automático
                         break
-            self.log("Omnisciencia aplicada a la base de datos de Ítems.")
+            self.log("Cambios aplicados a la base de datos de objetos.")
             
-        self.log("PROCESO FINALIZADO. La omnisciencia ha sido satisfecha.")
+        self.log("Proceso de traducción finalizado.")

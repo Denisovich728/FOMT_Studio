@@ -9,7 +9,8 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt
 import struct
-from Consola_de_Comando.i18n import tr
+from Consola_de_Comando.i18n import tr, get_lang_from_widget
+from Consola_de_Comando.themes import style
 
 class MasterPointerEditor(QWidget):
     """
@@ -19,33 +20,32 @@ class MasterPointerEditor(QWidget):
     def __init__(self, project, parent=None):
         super().__init__(parent)
         self.project = project
-        self.lang = getattr(parent, 'current_lang', 'es') if parent else 'es'
         self.setup_ui()
         
     def setup_ui(self):
         layout = QVBoxLayout(self)
-        lang = self.lang
+        lang = get_lang_from_widget(self)
         
         # Toolbar Top
         toolbar = QHBoxLayout()
-        lbl = QLabel(f"<h3>{tr('ptr_editor_title', lang)}</h3>")
+        self.lbl_title = QLabel(f"<h3>{tr('ptr_editor_title', lang)}</h3>")
         
-        btn_refresh = QPushButton(tr('btn_refresh_ptr', lang))
-        btn_refresh.clicked.connect(self.load_pointers)
+        self.btn_refresh = QPushButton(tr('btn_refresh_ptr', lang))
+        self.btn_refresh.clicked.connect(self.load_pointers)
         
-        btn_save = QPushButton(tr('btn_save_ptr', lang))
-        btn_save.setStyleSheet("background-color: #388e3c; color: white; font-weight: bold;")
-        btn_save.clicked.connect(self.save_pointers)
+        self.btn_save = QPushButton(tr('btn_save_ptr', lang))
+        self.btn_save.setProperty("variant", "primary")
+        self.btn_save.clicked.connect(self.save_pointers)
         
-        btn_relocate = QPushButton(tr('btn_relocate', lang))
-        btn_relocate.setStyleSheet("background-color: #ff9800; color: black; font-weight: bold;")
-        btn_relocate.clicked.connect(self.relocate_table)
+        self.btn_relocate = QPushButton(tr('btn_relocate', lang))
+        self.btn_relocate.setProperty("variant", "danger")
+        self.btn_relocate.clicked.connect(self.relocate_table)
         
-        toolbar.addWidget(lbl)
+        toolbar.addWidget(self.lbl_title)
         toolbar.addStretch()
-        toolbar.addWidget(btn_refresh)
-        toolbar.addWidget(btn_save)
-        toolbar.addWidget(btn_relocate)
+        toolbar.addWidget(self.btn_refresh)
+        toolbar.addWidget(self.btn_save)
+        toolbar.addWidget(self.btn_relocate)
         layout.addLayout(toolbar)
         
         # Table Grid
@@ -57,15 +57,21 @@ class MasterPointerEditor(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         
-        # Configurar colores de la tabla
-        self.table.setStyleSheet(
-            "QTableWidget { background-color: #212121; color: #e0e0e0; gridline-color: #424242; font-family: 'Consolas'; font-size: 14px; }"
-            "QHeaderView::section { background-color: #424242; color: white; padding: 4px; font-weight: bold; border: 1px solid #616161; }"
-        )
+        style(self.table, "QTableWidget {{ font-family: 'Consolas'; font-size: 14px; }}")
         
         layout.addWidget(self.table)
         
         self.load_pointers()
+
+    def refresh_translations(self):
+        lang = get_lang_from_widget(self)
+        self.lbl_title.setText(f"<h3>{tr('ptr_editor_title', lang)}</h3>")
+        self.btn_refresh.setText(tr('btn_refresh_ptr', lang))
+        self.btn_save.setText(tr('btn_save_ptr', lang))
+        self.btn_relocate.setText(tr('btn_relocate', lang))
+        self.table.setHorizontalHeaderLabels([
+            tr('col_ptr_id', lang), tr('col_ptr_hint', lang), tr('col_ptr_val', lang)
+        ])
         
     def load_pointers(self):
         """Lee los 1329 punteros de la memoria cruda y los lista."""
@@ -119,10 +125,12 @@ class MasterPointerEditor(QWidget):
             txt_val = item_ptr.text().strip()
             # Try to parse el valor
             try:
-                if txt_val.startswith("0x"):
+                if txt_val.lower().startswith("0x"):
                     new_val = int(txt_val, 16)
                 else:
                     new_val = int(txt_val)
+                if not (0 <= new_val <= 0xFFFFFFFF):
+                    raise ValueError(f"Puntero fuera de rango de 32 bits: {txt_val}")
                     
                 # Leemos el valor actual en RAM virtual para comparar
                 ptr_loc = table_base + (i * 4)
@@ -141,7 +149,7 @@ class MasterPointerEditor(QWidget):
         if cambios > 0:
             self.project.save()
             from PyQt6.QtWidgets import QMessageBox
-            lang = self.lang
+            lang = get_lang_from_widget(self)
             msg = tr('msg_pointers_saved', lang).format(count=cambios)
             QMessageBox.information(self, tr('btn_save_ptr', lang), msg)
 
@@ -150,7 +158,7 @@ class MasterPointerEditor(QWidget):
         from PyQt6.QtWidgets import QInputDialog, QMessageBox
         
         old_limit = self.project.super_lib.event_limit
-        lang = self.lang
+        lang = get_lang_from_widget(self)
         new_capacity, ok = QInputDialog.getInt(
             self, 
             tr('title_expand', lang), 
@@ -164,7 +172,7 @@ class MasterPointerEditor(QWidget):
             new_offset, msg = self.project.memory.relocate_master_event_table(new_capacity)
             if new_offset:
                 self.project.save()  # Guardar el parche
-                QMessageBox.information(self, tr('success', lang), msg)
+                QMessageBox.information(self, tr('msg_success', lang), msg)
                 self.load_pointers()  # Recargar tabla con nuevos límites
             else:
-                QMessageBox.warning(self, tr('error', lang), msg)
+                QMessageBox.warning(self, tr('msg_error', lang), msg)

@@ -5,7 +5,9 @@
 # ============================================================
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel, QTableWidget, QTableWidgetItem, QHeaderView
 from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QColor
 from Consola_de_Comando.i18n import tr
+from Consola_de_Comando.themes import color, style, on_theme_change
 
 class HelpWidget(QWidget):
     """
@@ -16,6 +18,7 @@ class HelpWidget(QWidget):
         super().__init__()
         self.window = main_window
         self.init_ui()
+        on_theme_change(self, self._refresh_colors)
 
     def init_ui(self):
         layout = QVBoxLayout(self)
@@ -31,25 +34,32 @@ class HelpWidget(QWidget):
 
         # Descripción
         self.lbl_desc = QLabel(tr('help_desc', lang))
-        self.lbl_desc.setStyleSheet("font-size: 14px; color: #aaa;")
+        style(self.lbl_desc, "font-size: 14px; color: {muted};")
         self.lbl_desc.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.lbl_desc)
 
         # Tabla de Atajos
-        self.table = QTableWidget(8, 2)
+        self.table = QTableWidget(0, 2)
         self.table.setHorizontalHeaderLabels([tr("col_shortcut", lang), tr("col_function", lang)])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
-        self.table.setStyleSheet("""
-            QTableWidget { background-color: #1a1a1a; gridline-color: #333; color: white; border-radius: 8px; }
-            QHeaderView::section { background-color: #333; color: #00ff00; padding: 5px; border: none; font-weight: bold; }
+        style(self.table, """
+            QTableWidget {{ background-color: {surface}; gridline-color: {border}; color: {text}; border-radius: 6px; }}
+            QHeaderView::section {{ background-color: {surface_alt}; color: {accent}; padding: 5px; border: 1px solid {border}; font-weight: bold; }}
         """)
 
         self.refresh_translations()
         layout.addWidget(self.table)
         
         layout.addStretch()
+
+    def _refresh_colors(self):
+        accent_color = QColor(color("accent"))
+        for i in range(self.table.rowCount()):
+            item = self.table.item(i, 0)
+            if item is not None:
+                item.setForeground(accent_color)
 
     def refresh_translations(self):
         lang = self.window.current_lang
@@ -62,15 +72,18 @@ class HelpWidget(QWidget):
             ("Ctrl + P", tr('key_event_up', lang)),
             ("Ctrl + L", tr('key_event_down', lang)),
             ("Ctrl + Shift + L", tr('key_decoration_control', lang)),
+            ("Ctrl + Alt + S", tr('menu_sys_settings', lang)),
             ("Shift + / -", tr('key_tileset_up', lang) + " / " + tr('key_tileset_down', lang)),
             ("AltGr + / -", tr('key_palette_up', lang) + " / " + tr('key_palette_down', lang)),
             ("F5", tr('btn_refresh_ptr', lang)),
         ]
 
+        self.table.setRowCount(len(shortcuts))
+        accent_color = QColor(color("accent"))
         for i, (key, desc) in enumerate(shortcuts):
             item_key = QTableWidgetItem(key)
             item_key.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            item_key.setForeground(Qt.GlobalColor.green)
+            item_key.setForeground(accent_color)
             
             item_desc = QTableWidgetItem(desc)
             

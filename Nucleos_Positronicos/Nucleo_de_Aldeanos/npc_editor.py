@@ -12,11 +12,13 @@ from PyQt6.QtWidgets import (
     QPushButton, QLabel, QMessageBox, QHeaderView,
     QDialog, QTextEdit, QGridLayout, QFrame
 )
-from PyQt6.QtGui import QStandardItemModel, QStandardItem
+from PyQt6.QtGui import QStandardItemModel, QStandardItem, QColor
 from PyQt6.QtCore import Qt
 
 from Consola_de_Comando.utils import NameEditDelegate
 from Consola_de_Comando.i18n import tr
+from Consola_de_Comando.i18n import t as _t
+from Consola_de_Comando.themes import color, style
 
 class NpcEditorWidget(QWidget):
     def __init__(self, project, parent=None):
@@ -40,12 +42,12 @@ class NpcEditorWidget(QWidget):
         self.btn_refresh.clicked.connect(self.load_data)
         
         self.btn_save = QPushButton(tr('btn_save_names', lang))
-        self.btn_save.setStyleSheet("background-color: #2e7d32; color: white;")
+        self.btn_save.setProperty("variant", "primary")
         self.btn_save.clicked.connect(self.save_data)
         
-        self.btn_expand = QPushButton(tr("npc_btn_expand", lang))
-        self.btn_expand.setStyleSheet("background-color: #d32f2f; color: white; font-weight: bold;")
-        self.btn_expand.setToolTip(tr("npc_btn_expand_tip", lang))
+        self.btn_expand = QPushButton(_t("npcx_expand"))
+        self.btn_expand.setProperty("variant", "danger")
+        self.btn_expand.setToolTip(_t("npcx_expand_tip"))
         self.btn_expand.clicked.connect(self.expand_portraits)
         
         toolbar.addWidget(self.lbl_title)
@@ -74,13 +76,13 @@ class NpcEditorWidget(QWidget):
         
     def expand_portraits(self):
         lang = getattr(self.window(), 'current_lang', 'es')
-        reply = QMessageBox.warning(self, tr("npc_btn_expand", lang), 
-            tr("npc_expand_confirm", lang),
+        reply = QMessageBox.warning(self, _t("npcx_expand_title"),
+            _t("npcx_expand_confirm"),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
             
         if reply == QMessageBox.StandardButton.Yes:
             # Aquí irá la lógica de inyección del Assembly Hook del Repacker
-            QMessageBox.information(self, tr("npc_btn_expand", lang), tr("npc_expand_success", lang))
+            QMessageBox.information(self, _t("npcx_expand_title"), _t("npcx_expand_ready"))
         
     def load_data(self):
         if not self.project: return
@@ -116,7 +118,7 @@ class NpcEditorWidget(QWidget):
             
             c_ptr = QStandardItem(stats.get('Ptr_Personalidad', '0x00000000'))
             c_ptr.setEditable(False)
-            c_ptr.setForeground(Qt.GlobalColor.blue)
+            c_ptr.setForeground(QColor(color('accent')))
             font = c_ptr.font()
             font.setUnderline(True)
             c_ptr.setFont(font)
@@ -163,27 +165,6 @@ class NpcDetailDialog(QDialog):
         lang = getattr(app, 'current_lang', 'es') if app else 'es'
         self.setWindowTitle(tr('npc_profile', lang).format(name=name))
         self.resize(540, 320)
-        self.setStyleSheet("""
-            QDialog {
-                background-color: #0D1117;
-                color: #C9D1D9;
-            }
-            QLabel {
-                color: #C9D1D9;
-            }
-            QPushButton {
-                background-color: #21262D;
-                color: #C9D1D9;
-                border: 1px solid #30363D;
-                border-radius: 4px;
-                padding: 6px 12px;
-                font-weight: bold;
-            }
-            QPushButton:hover {
-                background-color: #30363D;
-                border-color: #8B949E;
-            }
-        """)
         
         self.layout_main = QHBoxLayout(self)
         self.layout_main.setContentsMargins(16, 16, 16, 16)
@@ -195,12 +176,12 @@ class NpcDetailDialog(QDialog):
         
         self.lbl_portrait = QLabel()
         self.lbl_portrait.setFixedSize(128, 128)
-        self.lbl_portrait.setStyleSheet("background-color: #090D16; border: 2px solid #1F6FEB; border-radius: 8px;")
+        style(self.lbl_portrait, "background-color: {surface_alt}; border: 2px solid {border}; border-radius: 8px;")
         self.lbl_portrait.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.side_graphics.addWidget(self.lbl_portrait)
         
         self.btn_edit_portrait = QPushButton(tr("npc_edit_portrait", lang))
-        self.btn_edit_portrait.setStyleSheet("background-color: #1F3A5F; color: #58A6FF; border: 1px solid #388BFD; font-weight: bold; padding: 6px;")
+        self.btn_edit_portrait.setProperty("variant", "secondary")
         self.btn_edit_portrait.clicked.connect(self.abrir_editor_retrato)
         self.side_graphics.addWidget(self.btn_edit_portrait)
         
@@ -216,18 +197,18 @@ class NpcDetailDialog(QDialog):
         
         # Cabecera
         role_label = npc.get_translated_role(lang)
-        header = QLabel(f"<h2 style='margin:0; color:#58A6FF;'>{name}</h2><b style='color:#7EE787;'>{role_label}</b><br><span style='color:#8B949E;'>{tr('engine_id', lang).format(id=f'{npc.index + 1:02X}')}</span>")
+        header = QLabel(f"<h2 style='margin:0; color:{color('text')};'>{name}</h2><b style='color:{color('accent')};'>{role_label}</b><br><span style='color:{color('muted')};'>{tr('engine_id', lang).format(id=f'{npc.index + 1:02X}')}</span>")
         layout.addWidget(header)
         
         ptr_str = f"0x{getattr(npc, 'personality_ptr', 0):08X}"
-        lbl_ptr = QLabel(f"<b>{tr('ptr_rom', lang)}</b> <span style='color:#79C0FF; font-family:Consolas;'>{ptr_str}</span>")
+        lbl_ptr = QLabel(f"<b>{tr('ptr_rom', lang)}</b> <span style='color:{color('accent')}; font-family:Consolas;'>{ptr_str}</span>")
         lbl_ptr.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
         layout.addWidget(lbl_ptr)
         
         # Separador estilizado
         sep = QFrame()
         sep.setFrameShape(QFrame.Shape.HLine)
-        sep.setStyleSheet("color: #30363D;")
+        style(sep, "color: {border};")
         layout.addWidget(sep)
         
         # Enlace Interactivo al Script de Personalidad
@@ -236,11 +217,11 @@ class NpcDetailDialog(QDialog):
         self._resolve_script_personality(name, parent)
 
         script_layout = QHBoxLayout()
-        lbl_script = QLabel(f"<b>{tr('npc_script_title', lang)}:</b>")
+        lbl_script = QLabel("<b>" + _t("npcx_script") + "</b>")
         self.btn_script = QPushButton(f"{self.script_target_name}")
-        self.btn_script.setStyleSheet("color: #3FB950; background: transparent; border: 1px dashed #238636; text-align: left; font-weight: bold; padding: 4px 8px;")
+        self.btn_script.setProperty("variant", "ghost")
         self.btn_script.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_script.setToolTip(tr("npc_script_tip", lang))
+        self.btn_script.setToolTip(_t("npcx_open_script_tip"))
         self.btn_script.clicked.connect(self.abrir_script)
         script_layout.addWidget(lbl_script)
         script_layout.addWidget(self.btn_script)
@@ -250,15 +231,15 @@ class NpcDetailDialog(QDialog):
         # Enlace Interactivo al Editor de Rutinas Diarias
         self.routine_target_id = self._resolve_routine_id(name)
         routine_layout = QHBoxLayout()
-        lbl_routine = QLabel(f"<b>{tr('npc_routine_ai', lang)}</b>")
+        lbl_routine = QLabel("<b>" + _t("npcx_routine") + "</b>")
         if self.routine_target_id is not None:
-            self.btn_routine = QPushButton(tr("npc_routine_orchestrator", lang).format(id=self.routine_target_id))
-            self.btn_routine.setStyleSheet("color: #58A6FF; background: transparent; border: 1px dashed #1F6FEB; text-align: left; font-weight: bold; padding: 4px 8px;")
+            self.btn_routine = QPushButton(_t("npcx_routine_link", n=f"{self.routine_target_id:02d}"))
+            self.btn_routine.setProperty("variant", "ghost")
             self.btn_routine.setCursor(Qt.CursorShape.PointingHandCursor)
-            self.btn_routine.setToolTip(tr("npc_routine_tip", lang))
+            self.btn_routine.setToolTip(_t("npcx_open_routine_tip"))
             self.btn_routine.clicked.connect(self.abrir_rutina)
         else:
-            self.btn_routine = QLabel(f"<span style='color: #6E7681;'>{tr('npc_no_routine', lang)}</span>")
+            self.btn_routine = QLabel(f"<span style='color: {color('muted')};'>{_t('npcx_no_routine')}</span>")
         routine_layout.addWidget(lbl_routine)
         routine_layout.addWidget(self.btn_routine)
         routine_layout.addStretch()
@@ -270,7 +251,7 @@ class NpcDetailDialog(QDialog):
         layout.addStretch()
 
         btn_close = QPushButton(tr('btn_close_viewer', lang))
-        btn_close.setStyleSheet("background-color: #21262D; color: #F0F6FC; border: 1px solid #30363D; padding: 6px;")
+        btn_close.setProperty("variant", "secondary")
         btn_close.clicked.connect(self.close)
         layout.addWidget(btn_close)
         
@@ -351,8 +332,6 @@ class NpcDetailDialog(QDialog):
 
     def abrir_script(self):
         app = self.parent().window() if self.parent() else self.window()
-        lang = getattr(app, 'current_lang', 'es') if app else 'es'
-
         # 1. Si tenemos un script canónico en Fomt_Events_Listname.csv y el método open_event en app
         if self.script_target_id is not None and hasattr(app, 'open_event'):
             app.open_event(self.script_target_id)
@@ -362,19 +341,19 @@ class NpcDetailDialog(QDialog):
         # 2. Fallback por offset físico de personalidad
         ptr = getattr(self.npc, 'personality_ptr', 0)
         if ptr == 0:
-            QMessageBox.warning(self, tr("err_title", lang), tr("npc_no_script_msg", lang))
+            QMessageBox.warning(self, _t("msg_error"), _t("npcx_no_script"))
             return
 
         clean_off = ptr & 0x01FFFFFF
         if hasattr(app, 'open_script_offset'):
-            app.open_script_offset(clean_off, f"Script: {self.script_target_name}")
+            app.open_script_offset(clean_off, _t("npcx_script_tab", name=self.script_target_name))
             self.close()
             return
 
         from Nucleos_Positronicos.Nucleo_de_Scripts.script_ide import ScriptIDEWidget
         ide = ScriptIDEWidget(app.project, app)
         ide.load_rom_script(clean_off)
-        app.tabs.addTab(ide, f"Script: {self.script_target_name}")
+        app.tabs.addTab(ide, _t("npcx_script_tab", name=self.script_target_name))
         app.tabs.setCurrentWidget(ide)
         self.close()
 
