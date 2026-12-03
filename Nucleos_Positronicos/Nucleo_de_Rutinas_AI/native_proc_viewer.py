@@ -15,7 +15,6 @@
 import struct
 import csv
 import os
-from Consola_de_Comando.i18n import tr
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QTextEdit,
     QLabel, QComboBox, QPushButton, QSplitter, QGroupBox, QTableWidget, 
@@ -23,45 +22,61 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QFont, QColor, QTextCharFormat, QSyntaxHighlighter
+import re
+
+from Consola_de_Comando.i18n import t as _t
+from Consola_de_Comando.themes import active_theme_name, color as theme_color, get_highlighter_colors
 
 
 class NativeProcHighlighter(QSyntaxHighlighter):
     """Resaltador de sintaxis para pseudo-script de rutinas nativas."""
     def __init__(self, parent=None):
         super().__init__(parent)
-        
+        self._comment_fmt = QTextCharFormat()
+        self._section_fmt = QTextCharFormat()
+        self._rules = []
+        self.update_colors(active_theme_name())
+
+    def update_colors(self, theme_name):
+        colors = get_highlighter_colors(theme_name)
+        self._comment_fmt = QTextCharFormat()
+        self._comment_fmt.setForeground(QColor(colors["comment"]))
+
+        self._section_fmt = QTextCharFormat()
+        self._section_fmt.setForeground(QColor(colors["variable"]))
+        self._section_fmt.setFontWeight(QFont.Weight.Bold)
+
+        kw_palette = [
+            (r'\b(Portrait|portrait_id|Set_Portrait)\b', colors["command"]),
+            (r'\b(Flag|Check_Flag|Set_Flag)\b', colors["variable"]),
+            (r'\b(Item|Give_Item|item_id)\b', colors["string"]),
+            (r'\b(VM_Call|Engine_Call)\b', colors["command"]),
+            (r'\b(quantity|amount|count)\b', colors["number"]),
+            (r'\b(TalkOpen|TalkClose|TalkMessage)\b', colors["command"]),
+            (r'0x[0-9A-Fa-f]+', colors["number"]),
+            (r'"[^"]*"', colors["string"]),
+        ]
+        self._rules = []
+        for pattern, hex_col in kw_palette:
+            fmt = QTextCharFormat()
+            fmt.setForeground(QColor(hex_col))
+            self._rules.append((re.compile(pattern), fmt))
+        self.rehighlight()
+
     def highlightBlock(self, text):
         # Comentarios
         if text.strip().startswith("//"):
-            fmt = QTextCharFormat()
-            fmt.setForeground(QColor("#6A9955"))
-            self.setFormat(0, len(text), fmt)
+            self.setFormat(0, len(text), self._comment_fmt)
             return
-        
+
         # Secciones
         if text.strip().startswith("==="):
-            fmt = QTextCharFormat()
-            fmt.setForeground(QColor("#C586C0"))
-            fmt.setFontWeight(QFont.Weight.Bold)
-            self.setFormat(0, len(text), fmt)
+            self.setFormat(0, len(text), self._section_fmt)
             return
-        
+
         # Keywords
-        import re
-        keywords = {
-            r'\b(Portrait|portrait_id|Set_Portrait)\b': "#4EC9B0",
-            r'\b(Flag|Check_Flag|Set_Flag)\b': "#DCDCAA",
-            r'\b(Item|Give_Item|item_id)\b': "#CE9178",
-            r'\b(VM_Call|Engine_Call)\b': "#569CD6",
-            r'\b(quantity|amount|count)\b': "#B5CEA8",
-            r'\b(TalkOpen|TalkClose|TalkMessage)\b': "#4FC1FF",
-            r'0x[0-9A-Fa-f]+': "#B5CEA8",
-            r'"[^"]*"': "#CE9178",
-        }
-        for pattern, color in keywords.items():
-            for m in re.finditer(pattern, text):
-                fmt = QTextCharFormat()
-                fmt.setForeground(QColor(color))
+        for regex, fmt in self._rules:
+            for m in regex.finditer(text):
                 self.setFormat(m.start(), m.end() - m.start(), fmt)
 
 
@@ -569,44 +584,29 @@ class NativeProcViewerWidget(QWidget):
         self.decompiler = None
         self._setup_ui()
         self._load_data()
-
-    @property
-    def lang(self) -> str:
-        p = self.parent_app or self.parent()
-        while p:
-            if hasattr(p, 'lang') and p.lang:
-                return str(p.lang).lower()
-            if hasattr(p, 'current_lang') and p.current_lang:
-                return str(p.current_lang).lower()
-            try:
-                p = p.parent()
-            except Exception:
-                break
-        return "es"
     
     def _setup_ui(self):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
-        lang = self.lang
         
         # Header
-        header = QLabel(tr("np_title", lang))
-        header.setStyleSheet("font-size: 14px; font-weight: bold; padding: 4px;")
-        layout.addWidget(header)
+        self.header = QLabel(_t("nproc_title"))
+        self.header.setStyleSheet("font-size: 14px; font-weight: bold; padding: 4px;")
+        layout.addWidget(self.header)
         
         # Splitter: detections table | pseudo-code
         splitter = QSplitter(Qt.Orientation.Vertical)
         
         # Top: Detections table
-        det_group = QGroupBox(tr("np_detected_group", lang))
-        det_layout = QVBoxLayout(det_group)
+        self.det_group = QGroupBox(_t("nproc_grp_detected"))
+        det_layout = QVBoxLayout(self.det_group)
         self.det_table = QTableWidget()
         self.det_table.setColumnCount(4)
         self.det_table.setHorizontalHeaderLabels([
-            tr("np_col_type", lang),
-            tr("np_col_val", lang),
-            tr("np_col_desc", lang),
-            tr("np_col_offset", lang)
+            _t("nproc_col_type"),
+            _t("nproc_col_value"),
+            _t("nproc_col_desc"),
+            _t("nproc_col_offset"),
         ])
         self.det_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.det_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -615,25 +615,37 @@ class NativeProcViewerWidget(QWidget):
         det_layout.addWidget(self.det_table)
 
         btn_layout = QHBoxLayout()
-        self.btn_edit_patch = QPushButton(tr("np_btn_patch", lang))
-        self.btn_edit_patch.setStyleSheet("font-weight: bold; background-color: #0E639C; color: white; padding: 6px; border-radius: 4px;")
+        self.btn_edit_patch = QPushButton(_t("nproc_btn_patch"))
+        self.btn_edit_patch.setProperty("variant", "primary")
         self.btn_edit_patch.clicked.connect(self._on_patch_clicked)
         btn_layout.addWidget(self.btn_edit_patch)
         det_layout.addLayout(btn_layout)
-        splitter.addWidget(det_group)
+        splitter.addWidget(self.det_group)
         
         # Bottom: Pseudo-code view
-        code_group = QGroupBox(tr("np_pseudo_group", lang))
-        code_layout = QVBoxLayout(code_group)
+        self.code_group = QGroupBox(_t("nproc_grp_code"))
+        code_layout = QVBoxLayout(self.code_group)
         self.code_view = QTextEdit()
         self.code_view.setReadOnly(True)
         self.code_view.setFont(QFont("Consolas", 10))
         self.highlighter = NativeProcHighlighter(self.code_view.document())
         code_layout.addWidget(self.code_view)
-        splitter.addWidget(code_group)
+        splitter.addWidget(self.code_group)
         
         splitter.setSizes([200, 400])
         layout.addWidget(splitter)
+
+    def refresh_translations(self):
+        self.header.setText(_t("nproc_title"))
+        self.det_group.setTitle(_t("nproc_grp_detected"))
+        self.det_table.setHorizontalHeaderLabels([
+            _t("nproc_col_type"),
+            _t("nproc_col_value"),
+            _t("nproc_col_desc"),
+            _t("nproc_col_offset"),
+        ])
+        self.btn_edit_patch.setText(_t("nproc_btn_patch"))
+        self.code_group.setTitle(_t("nproc_grp_code"))
     
     def _load_data(self):
         if not self.project or not self.project.base_rom_path:
@@ -670,21 +682,20 @@ class NativeProcViewerWidget(QWidget):
             # Update detections table
             self.det_table.setRowCount(len(detections))
             type_colors = {
-                "Portrait": "#4EC9B0",
-                "Flag": "#DCDCAA",
-                "Item": "#CE9178",
-                "VM_Call": "#569CD6",
-                "Engine": "#808080",
-                "String": "#CE9178",
-                "Check": "#C586C0",
-                "Write": "#F44747",
-                "Map": "#4FC1FF",
-                "EWRAM": "#808080",
-                "IWRAM": "#808080",
-                "Quantity": "#D7BA7D",
-                "Tool": "#E06C75",
-                "Food": "#98C379",
-                "Item": "#61AFEF",
+                "Portrait": theme_color("success"),
+                "Flag": theme_color("warning"),
+                "Item": theme_color("accent"),
+                "VM_Call": theme_color("accent_strong"),
+                "Engine": theme_color("muted"),
+                "String": theme_color("warning"),
+                "Check": theme_color("accent"),
+                "Write": theme_color("danger"),
+                "Map": theme_color("accent"),
+                "EWRAM": theme_color("muted"),
+                "IWRAM": theme_color("muted"),
+                "Quantity": theme_color("warning"),
+                "Tool": theme_color("danger"),
+                "Food": theme_color("success"),
             }
             
             for row, (dtype, dval, ddesc, daddr) in enumerate(detections):
@@ -694,19 +705,18 @@ class NativeProcViewerWidget(QWidget):
                     QTableWidgetItem(ddesc),
                     QTableWidgetItem("0x%06X" % daddr),
                 ]
-                color = QColor(type_colors.get(dtype, "#FFFFFF"))
-                for item in items:
-                    item.setForeground(color)
-                    self.det_table.setItem(row, items.index(item), item)
+                item_col = QColor(type_colors.get(dtype, theme_color("text")))
+                for col_i, item in enumerate(items):
+                    item.setForeground(item_col)
+                    self.det_table.setItem(row, col_i, item)
             self._current_call_id = call_id
         finally:
             QApplication.restoreOverrideCursor()
 
     def _on_patch_clicked(self):
         selected_rows = self.det_table.selectionModel().selectedRows()
-        lang = self.lang
         if not selected_rows:
-            QMessageBox.information(self, tr("np_col_val", lang), tr("np_select_val_prompt", lang))
+            QMessageBox.information(self, _t("nproc_select_title"), _t("nproc_select_msg"))
             return
         row = selected_rows[0].row()
         dtype = self.det_table.item(row, 0).text()
@@ -717,32 +727,32 @@ class NativeProcViewerWidget(QWidget):
         try:
             offset = int(offset_str, 16)
         except ValueError:
-            QMessageBox.warning(self, tr("rt_error", lang), tr("np_invalid_offset", lang))
+            QMessageBox.warning(self, _t("msg_error"), _t("nproc_err_offset"))
             return
 
         new_val_str, ok = QInputDialog.getText(
-            self, 
-            tr("np_modify_title", lang),
-            tr("np_modify_prompt", lang).format(dtype, desc, offset),
-            text=curr_val
+            self,
+            _t("nproc_dlg_patch_title"),
+            _t("nproc_dlg_patch_msg", dtype=dtype, desc=desc, offset=f"0x{offset:06X}"),
+            text=curr_val,
         )
         if not ok or not new_val_str.strip():
             return
             
         try:
             val_clean = new_val_str.strip()
-            new_val = int(val_clean, 16) if '0x' in val_clean.lower() else int(val_clean)
+            new_val = int(val_clean, 16) if val_clean.lower().startswith('0x') else int(val_clean)
         except ValueError:
-            QMessageBox.warning(self, tr("rt_error", lang), tr("np_invalid_val", lang))
+            QMessageBox.warning(self, _t("msg_error"), _t("nproc_err_num"))
             return
 
         success, msg = self.patch_rom_value(offset, new_val)
         if success:
-            QMessageBox.information(self, tr("np_patch_success", lang), msg)
+            QMessageBox.information(self, _t("nproc_patch_ok_title"), msg)
             if hasattr(self, '_current_call_id') and self._current_call_id is not None:
                 self.load_proc(self._current_call_id)
         else:
-            QMessageBox.critical(self, tr("np_patch_error", lang), msg)
+            QMessageBox.critical(self, _t("nproc_patch_err_title"), msg)
 
     def patch_rom_value(self, rom_offset, new_val):
         if not self.project or not self.project.base_rom_path:

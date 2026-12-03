@@ -6,6 +6,8 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QMovie
+from Consola_de_Comando.i18n import t as _t
+from Consola_de_Comando.themes import style
 
 class AnimationCell(QFrame):
     clicked = pyqtSignal(str) # Emits the anim_name or anim_id
@@ -16,16 +18,16 @@ class AnimationCell(QFrame):
         self.title = title
         
         self.setFixedSize(140, 160)
-        self.setStyleSheet("""
-            AnimationCell {
-                background: #1a1a2e;
-                border: 2px solid #2A2A35;
+        style(self, """
+            AnimationCell {{
+                background: {surface};
+                border: 2px solid {border};
                 border-radius: 6px;
-            }
-            AnimationCell:hover {
-                border: 2px solid #00FF96;
-                background: #1A3A2A;
-            }
+            }}
+            AnimationCell:hover {{
+                border: 2px solid {accent};
+                background: {surface_alt};
+            }}
         """)
         
         layout = QVBoxLayout(self)
@@ -39,7 +41,7 @@ class AnimationCell(QFrame):
         
         self.title_label = QLabel(title)
         self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.title_label.setStyleSheet("color: white; font-size: 11px; font-weight: bold;")
+        style(self.title_label, "QLabel {{ color: {text}; font-size: 11px; font-weight: bold; background: transparent; }}")
         self.title_label.setWordWrap(True)
         
         layout.addWidget(self.movie_label)
@@ -66,22 +68,18 @@ class VisorAnimaciones(QWidget):
         layout = QVBoxLayout(self)
         
         header_layout = QHBoxLayout()
-        header = QLabel("🏃 Visor de Animaciones Industriales")
-        header.setStyleSheet("font-size: 18px; font-weight: bold; color: #00FF96;")
+        self.header_lbl = QLabel(_t("anim_title"))
+        style(self.header_lbl, "QLabel {{ font-size: 18px; font-weight: bold; color: {accent}; }}")
         
-        self.btn_load = QPushButton("📂 Cargar Carpeta Extracción")
-        self.btn_load.setStyleSheet("""
-            QPushButton {
-                background: #00BFFF; color: black; font-weight: bold;
-                padding: 6px 12px; border-radius: 4px; font-size: 12px;
-            }
-            QPushButton:hover { background: #33CCFF; }
-        """)
+        self.btn_load = QPushButton(_t("anim_btn_load"))
+        self.btn_load.setProperty("variant", "primary")
         self.btn_load.clicked.connect(self.load_directory)
         
         # --- ZOOM SLIDER ---
         zoom_layout = QHBoxLayout()
-        zoom_layout.addWidget(QLabel("🔍 Zoom:", styleSheet="color: #888; font-size: 12px;"))
+        self.lbl_zoom = QLabel(_t("anim_zoom"))
+        style(self.lbl_zoom, "QLabel {{ color: {muted}; font-size: 12px; }}")
+        zoom_layout.addWidget(self.lbl_zoom)
         from PyQt6.QtWidgets import QSlider
         self.slider_zoom = QSlider(Qt.Orientation.Horizontal)
         self.slider_zoom.setRange(80, 300)
@@ -90,7 +88,7 @@ class VisorAnimaciones(QWidget):
         self.slider_zoom.valueChanged.connect(self._on_zoom_changed)
         zoom_layout.addWidget(self.slider_zoom)
         
-        header_layout.addWidget(header)
+        header_layout.addWidget(self.header_lbl)
         header_layout.addStretch()
         header_layout.addLayout(zoom_layout)
         header_layout.addSpacing(20)
@@ -101,7 +99,7 @@ class VisorAnimaciones(QWidget):
         # Scroll Area for the Grid
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
-        self.scroll.setStyleSheet("background: #0D0D12; border: 1px solid #2A2A35;")
+        style(self.scroll, "QScrollArea {{ background: {bg}; border: 1px solid {border}; }}")
         
         self.container = QWidget()
         self.grid_layout = QGridLayout(self.container)
@@ -110,8 +108,13 @@ class VisorAnimaciones(QWidget):
         self.scroll.setWidget(self.container)
         layout.addWidget(self.scroll)
 
+    def refresh_translations(self):
+        self.header_lbl.setText(_t("anim_title"))
+        self.btn_load.setText(_t("anim_btn_load"))
+        self.lbl_zoom.setText(_t("anim_zoom"))
+
     def load_directory(self):
-        folder = QFileDialog.getExistingDirectory(self, "Seleccionar carpeta de Extracción Masiva")
+        folder = QFileDialog.getExistingDirectory(self, _t("anim_dlg_folder"))
         if not folder:
             return
             

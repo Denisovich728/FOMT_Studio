@@ -4,7 +4,8 @@
 # Desarrollado por: Denisovich728
 # ============================================================
 import struct
-from Consola_de_Comando.i18n import tr, get_lang_from_widget
+from Consola_de_Comando.i18n import tr, get_lang_from_widget, t as _t
+from Consola_de_Comando.themes import color as theme_color, style
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
     QLineEdit, QSlider, QFrame, QGridLayout, QSizePolicy,
@@ -80,24 +81,27 @@ class HSVSquare(QWidget):
         return self._hue, self._sat, self._val
 
     def paintEvent(self, event: QPaintEvent):
+        w, h = self.width(), self.height()
+        if w <= 0 or h <= 0:
+            return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w, h = self.width(), self.height()
 
-        # Build gradient image: hue-saturated left→right, value top→bottom
-        img = QImage(w, h, QImage.Format.Format_RGB32)
-        for px in range(w):
-            s = int(px / (w - 1) * 255) if w > 1 else 255
-            for py in range(h):
-                v = int((1 - py / (h - 1)) * 255) if h > 1 else 255
-                c = QColor.fromHsv(self._hue, s, v)
-                img.setPixel(px, py, c.rgb())
+        # Gradiente horizontal: blanco (S=0) -> tono puro (S=255, V=255)
+        horiz = QLinearGradient(0, 0, max(1, w - 1), 0)
+        horiz.setColorAt(0.0, Qt.GlobalColor.white)
+        horiz.setColorAt(1.0, QColor.fromHsv(self._hue, 255, 255))
+        p.fillRect(0, 0, w, h, horiz)
 
-        p.drawImage(0, 0, img)
+        # Gradiente vertical superpuesto: transparente (V=255) -> negro (V=0)
+        vert = QLinearGradient(0, 0, 0, max(1, h - 1))
+        vert.setColorAt(0.0, QColor(0, 0, 0, 0))
+        vert.setColorAt(1.0, QColor(0, 0, 0, 255))
+        p.fillRect(0, 0, w, h, vert)
 
         # Draw cursor
-        cx = int(self._sat / 255 * (w - 1))
-        cy = int((1 - self._val / 255) * (h - 1))
+        cx = int(self._sat / 255 * max(1, w - 1))
+        cy = int((1 - self._val / 255) * max(1, h - 1))
         pen_out = QPen(Qt.GlobalColor.white, 2)
         pen_in = QPen(Qt.GlobalColor.black, 1)
         p.setPen(pen_out)
@@ -352,13 +356,6 @@ class PaletteEditorDialog(QDialog):
     palette_accepted = pyqtSignal(list)  # lista de (r,g,b) × 16
     palette_changed_live = pyqtSignal(list)  # se emite en tiempo real
 
-    DARK_BG  = "#1E1E2E"
-    MID_BG   = "#2A2A3E"
-    ACCENT   = "#7C5CFC"
-    TEXT     = "#CDD6F4"
-    BORDER   = "#45475A"
-    SLOT0_TIP = "El slot 0 es siempre transparente (color mágico del GBA). No se puede editar."
-
     def __init__(self, palette_colors, parent=None):
         """
         palette_colors: lista de (r,g,b) × 16 leída desde la ROM.
@@ -377,81 +374,8 @@ class PaletteEditorDialog(QDialog):
         self._selected_slot = 1
         self._updating = False
 
-        self._apply_stylesheet()
         self._build_ui()
         self._select_slot(1)
-
-    def _apply_stylesheet(self):
-        self.setStyleSheet(f"""
-            QDialog {{
-                background-color: {self.DARK_BG};
-                color: {self.TEXT};
-                font-family: 'Segoe UI', sans-serif;
-                font-size: 11px;
-            }}
-            QLabel {{
-                color: {self.TEXT};
-            }}
-            QFrame#card {{
-                background-color: {self.MID_BG};
-                border: 1px solid {self.BORDER};
-                border-radius: 8px;
-                padding: 6px;
-            }}
-            QLineEdit, QSpinBox {{
-                background-color: #313244;
-                color: {self.TEXT};
-                border: 1px solid {self.BORDER};
-                border-radius: 4px;
-                padding: 3px 6px;
-                font-family: 'Consolas', monospace;
-                font-size: 12px;
-            }}
-            QLineEdit:focus, QSpinBox:focus {{
-                border: 1px solid {self.ACCENT};
-            }}
-            QSlider::groove:horizontal {{
-                height: 6px;
-                border-radius: 3px;
-                background: #45475A;
-            }}
-            QSlider::handle:horizontal {{
-                width: 14px; height: 14px;
-                border-radius: 7px;
-                background: {self.ACCENT};
-                margin: -4px 0;
-            }}
-            QPushButton {{
-                background-color: #45475A;
-                color: {self.TEXT};
-                border: 1px solid {self.BORDER};
-                border-radius: 6px;
-                padding: 6px 14px;
-                font-weight: bold;
-            }}
-            QPushButton:hover {{
-                background-color: {self.ACCENT};
-                color: white;
-            }}
-            QPushButton#btn_accept {{
-                background-color: {self.ACCENT};
-                color: white;
-            }}
-            QPushButton#btn_accept:hover {{
-                background-color: #9D7EFF;
-            }}
-            QPushButton#btn_new_pal {{
-                background-color: #2B4A2B;
-                color: #A9EFAF;
-                border-color: #4CAF50;
-            }}
-            QPushButton#btn_new_pal:hover {{
-                background-color: #3D6E3D;
-            }}
-            QSpinBox::up-button, QSpinBox::down-button {{
-                width: 16px;
-            }}
-        """)
 
     def _build_ui(self):
         root = QHBoxLayout(self)
@@ -462,8 +386,8 @@ class PaletteEditorDialog(QDialog):
         left = QVBoxLayout()
         left.setSpacing(8)
 
-        lbl_picker = QLabel("🎨  " + self.tr("color_selector"))
-        lbl_picker.setStyleSheet("font-weight: bold; font-size: 13px;")
+        lbl_picker = QLabel(self.tr("color_selector"))
+        style(lbl_picker, "QLabel {{ font-weight: bold; font-size: 13px; color: {text}; }}")
         left.addWidget(lbl_picker)
 
         # HSV square + bars row
@@ -491,12 +415,12 @@ class PaletteEditorDialog(QDialog):
         lbl_prev.setFixedWidth(55)
         self.preview_old = QLabel()
         self.preview_old.setFixedSize(48, 24)
-        self.preview_old.setStyleSheet("border: 1px solid #555; border-radius: 3px;")
+        style(self.preview_old, "QLabel {{ border: 1px solid {border}; border-radius: 3px; }}")
         lbl_new = QLabel(self.tr("color_new"))
         lbl_new.setFixedWidth(48)
         self.preview_new = QLabel()
         self.preview_new.setFixedSize(48, 24)
-        self.preview_new.setStyleSheet("border: 1px solid #555; border-radius: 3px;")
+        style(self.preview_new, "QLabel {{ border: 1px solid {border}; border-radius: 3px; }}")
         preview_row.addWidget(lbl_prev)
         preview_row.addWidget(self.preview_old)
         preview_row.addSpacing(8)
@@ -518,7 +442,7 @@ class PaletteEditorDialog(QDialog):
         lbl_gba = QLabel(self.tr("gba_label"))
         lbl_gba.setFixedWidth(35)
         self.lbl_gba_val = QLabel("0x0000")
-        self.lbl_gba_val.setStyleSheet("font-family: Consolas; color: #89B4FA;")
+        style(self.lbl_gba_val, "QLabel {{ font-family: Consolas; color: {accent}; }}")
 
         hex_row.addWidget(lbl_hex)
         hex_row.addWidget(self.inp_hex)
@@ -539,21 +463,22 @@ class PaletteEditorDialog(QDialog):
             ("G", "#44FF88", 1),
             ("B", "#4488FF", 2),
         ]
-        for row_idx, (ch, color, idx) in enumerate(channel_info):
+        for row_idx, (ch, ch_color, idx) in enumerate(channel_info):
             lbl = QLabel(ch)
-            lbl.setStyleSheet(f"color: {color}; font-weight: bold; font-size: 13px;")
+            lbl.setStyleSheet(f"color: {ch_color}; font-weight: bold; font-size: 13px;")
             lbl.setFixedWidth(16)
 
             sld = QSlider(Qt.Orientation.Horizontal)
             sld.setRange(0, 255)
             sld.setSingleStep(8)
             sld.setPageStep(8)
-            sld.setStyleSheet(f"""
-                QSlider::groove:horizontal {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:0,
-                    stop:0 #1E1E2E, stop:1 {color}); height:6px; border-radius:3px; }}
-                QSlider::handle:horizontal {{ width:14px; height:14px; border-radius:7px;
-                    background: {color}; margin:-4px 0; }}
-            """)
+            style(
+                sld,
+                f"QSlider::groove:horizontal {{{{ background: qlineargradient(x1:0,y1:0,x2:1,y2:0, "
+                f"stop:0 {{surface}}, stop:1 {ch_color}); height:6px; border-radius:3px; }}}} "
+                f"QSlider::handle:horizontal {{{{ width:14px; height:14px; border-radius:7px; "
+                f"background: {ch_color}; margin:-4px 0; }}}}",
+            )
 
             spin = QSpinBox()
             spin.setRange(0, 255)
@@ -574,7 +499,7 @@ class PaletteEditorDialog(QDialog):
 
         # ── Apply to slot button ───────────────────────────────────────────
         btn_apply = QPushButton(self.tr("btn_apply_slot"))
-        btn_apply.setObjectName("btn_accept")
+        btn_apply.setProperty("variant", "primary")
         btn_apply.clicked.connect(self._apply_to_slot)
         left.addWidget(btn_apply)
 
@@ -585,27 +510,28 @@ class PaletteEditorDialog(QDialog):
         right.setSpacing(8)
 
         lbl_pal = QLabel(self.tr("gba_palette_16"))
-        lbl_pal.setStyleSheet("font-weight: bold; font-size: 13px;")
+        style(lbl_pal, "QLabel {{ font-weight: bold; font-size: 13px; color: {text}; }}")
         right.addWidget(lbl_pal)
 
         tip = QLabel(self.tr("slot_tip"))
-        tip.setStyleSheet("color: #6C7086; font-size: 10px;")
+        style(tip, "QLabel {{ color: {muted}; font-size: 10px; }}")
         tip.setWordWrap(True)
         right.addWidget(tip)
 
         self.swatch_grid = PaletteSwatchGrid()
+        self.swatch_grid.setToolTip(self.tr("pal_slot0_tip"))
         self.swatch_grid.set_palette(self._palette)
         self.swatch_grid.slot_selected.connect(self._select_slot)
         right.addWidget(self.swatch_grid, alignment=Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
 
         # Slot info label
         self.lbl_slot_info = QLabel(self.tr("slot_selected_info").format(idx=1))
-        self.lbl_slot_info.setStyleSheet("color: #89B4FA; font-weight: bold;")
+        style(self.lbl_slot_info, "QLabel {{ color: {accent}; font-weight: bold; }}")
         right.addWidget(self.lbl_slot_info)
 
         # ── Nueva paleta / resetear ────────────────────────────────────────
         btn_new = QPushButton(self.tr("btn_new_palette"))
-        btn_new.setObjectName("btn_new_pal")
+        btn_new.setProperty("variant", "secondary")
         btn_new.clicked.connect(self._new_palette)
         right.addWidget(btn_new)
 
@@ -640,7 +566,7 @@ class PaletteEditorDialog(QDialog):
         # ── Accept / Cancel ────────────────────────────────────────────────
         btn_row = QHBoxLayout()
         btn_ok = QPushButton(self.tr("btn_save_palette"))
-        btn_ok.setObjectName("btn_accept")
+        btn_ok.setProperty("variant", "primary")
         btn_ok.clicked.connect(self._accept)
         btn_cancel = QPushButton(self.tr("btn_cancel"))
         btn_cancel.clicked.connect(self.reject)
@@ -653,7 +579,7 @@ class PaletteEditorDialog(QDialog):
 
         sep = QFrame()
         sep.setFrameShape(QFrame.Shape.VLine)
-        sep.setStyleSheet(f"color: {self.BORDER};")
+        style(sep, "QFrame {{ color: {border}; }}")
         root.addWidget(sep)
 
         root.addLayout(right, stretch=2)
@@ -672,7 +598,7 @@ class PaletteEditorDialog(QDialog):
     def _update_old_preview(self, r, g, b):
         rq, gq, bq = quantize_to_gba(r, g, b)
         self.preview_old.setStyleSheet(
-            f"background-color: rgb({rq},{gq},{bq}); border: 1px solid #555; border-radius: 3px;"
+            f"background-color: rgb({rq},{gq},{bq}); border: 1px solid {theme_color('border')}; border-radius: 3px;"
         )
 
     def _set_picker_rgb(self, r, g, b):
@@ -702,7 +628,7 @@ class PaletteEditorDialog(QDialog):
 
         # New preview
         self.preview_new.setStyleSheet(
-            f"background-color: rgb({rq},{gq},{bq}); border: 1px solid #555; border-radius: 3px;"
+            f"background-color: rgb({rq},{gq},{bq}); border: 1px solid {theme_color('border')}; border-radius: 3px;"
         )
         self._updating = False
 
@@ -725,7 +651,7 @@ class PaletteEditorDialog(QDialog):
         gba_val = rgb888_to_gba(rq, gq, bq)
         self.lbl_gba_val.setText(f"0x{gba_val:04X}")
         self.preview_new.setStyleSheet(
-            f"background-color: rgb({rq},{gq},{bq}); border: 1px solid #555; border-radius: 3px;"
+            f"background-color: rgb({rq},{gq},{bq}); border: 1px solid {theme_color('border')}; border-radius: 3px;"
         )
         # Sync hue/val bars to square's current hsv
         h, s, v = self.hsv_square.get_hsv()
@@ -793,7 +719,7 @@ class PaletteEditorDialog(QDialog):
         self.val_bar.set_hsv(h, s, v)
         self._updating = False
         self.preview_new.setStyleSheet(
-            f"background-color: rgb({rq},{gq},{bq}); border: 1px solid #555; border-radius: 3px;"
+            f"background-color: rgb({rq},{gq},{bq}); border: 1px solid {theme_color('border')}; border-radius: 3px;"
         )
         
         # Auto-aplicar en tiempo real al slot seleccionado
@@ -824,9 +750,9 @@ class PaletteEditorDialog(QDialog):
 
     def _new_palette(self):
         reply = QMessageBox.question(
-            self, "Nueva Paleta",
-            "¿Crear una paleta nueva? Los 15 colores (slots 1-15) se pondrán en negro.\n"
-            "El slot 0 siempre es transparente.",
+            self,
+            self.tr("pal_new_title"),
+            self.tr("pal_new_confirm"),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
         )
         if reply == QMessageBox.StandardButton.Yes:
@@ -902,7 +828,12 @@ class PaletteEditorDialog(QDialog):
     def _import_pal(self):
         from PyQt6.QtWidgets import QFileDialog
         import os
-        path, _ = QFileDialog.getOpenFileName(self, "Importar Paleta", "", "JASC-PAL (*.pal);;All Files (*)")
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            self.tr("pal_dlg_import"),
+            "",
+            self.tr("pal_filter_jasc"),
+        )
         if not path: return
         
         try:
@@ -931,7 +862,7 @@ class PaletteEditorDialog(QDialog):
                         except: pass
                         
             if not new_pal:
-                raise ValueError("No se encontraron colores validos.")
+                raise ValueError(self.tr("pal_no_valid_colors"))
                 
             while len(new_pal) < 16:
                 new_pal.append((0,0,0))
@@ -946,11 +877,16 @@ class PaletteEditorDialog(QDialog):
             QMessageBox.information(self, self.tr("msg_imported"), self.tr("msg_imported_palette"))
             
         except Exception as e:
-            QMessageBox.critical(self, self.tr("msg_error"), f"{self.tr('msg_imported_palette')}: {e}")
+            QMessageBox.critical(self, self.tr("msg_error"), self.tr("pal_import_error").format(err=str(e)))
 
     def _export_pal(self):
         from PyQt6.QtWidgets import QFileDialog
-        path, _ = QFileDialog.getSaveFileName(self, "Exportar Paleta", "paleta.pal", "JASC-PAL (*.pal)")
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            self.tr("pal_dlg_export"),
+            "paleta.pal",
+            self.tr("pal_filter_jasc_save"),
+        )
         if not path: return
         
         try:
@@ -961,4 +897,4 @@ class PaletteEditorDialog(QDialog):
                     f.write(f"{rq} {gq} {bq}\n")
             QMessageBox.information(self, self.tr("msg_exported"), self.tr("msg_exported_palette").format(path=path))
         except Exception as e:
-            QMessageBox.critical(self, self.tr("msg_error"), f"{self.tr('msg_exported_palette').format(path='')}: {e}")
+            QMessageBox.critical(self, self.tr("msg_error"), self.tr("pal_export_error").format(err=str(e)))

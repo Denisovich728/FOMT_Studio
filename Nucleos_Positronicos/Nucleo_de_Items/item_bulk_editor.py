@@ -9,7 +9,8 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QFont
-from Consola_de_Comando.i18n import tr
+from Consola_de_Comando.i18n import t as _t
+from Consola_de_Comando.themes import style
 import re
 
 class ItemBulkEditorWidget(QWidget):
@@ -25,33 +26,46 @@ class ItemBulkEditorWidget(QWidget):
         layout = QVBoxLayout(self)
         
         # BANNER DE ADVERTENCIA EXPERIMENTAL
-        warning_box = QLabel(tr("bulk_warning"))
-        warning_box.setStyleSheet("background-color: #E74C3C; color: white; padding: 10px; "
-                                 "font-weight: bold; border-radius: 5px;")
-        warning_box.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(warning_box)
+        self.warning_box = QLabel(_t("bulk_warning"))
+        style(
+            self.warning_box,
+            "QLabel {{ background-color: {danger}; color: {on_accent}; padding: 10px; "
+            "font-weight: bold; border-radius: 5px; }}",
+        )
+        self.warning_box.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.warning_box)
         
-        header = QLabel(f"<b>{tr('bulk_title').format(category=self.category_label)}</b>")
-        header.setStyleSheet("font-size: 14px; color: #3498DB; margin-top: 10px;")
-        layout.addWidget(header)
+        self.header = QLabel(f"<b>{_t('bulk_title', category=self.category_label)}</b>")
+        style(self.header, "QLabel {{ font-size: 14px; color: {accent}; margin-top: 10px; }}")
+        layout.addWidget(self.header)
         
         self.editor = QTextEdit()
         self.editor.setFont(QFont("Consolas", 10))
-        self.editor.setPlaceholderText(tr("bulk_placeholder"))
+        self.editor.setPlaceholderText(_t("bulk_placeholder"))
         layout.addWidget(self.editor)
         
         btn_layout = QHBoxLayout()
-        self.btn_save = QPushButton(tr("btn_bulk_sync").format(category=self.category_label.upper()))
+        self.btn_save = QPushButton(_t("btn_bulk_sync", category=self.category_label.upper()))
         self.btn_save.setFixedHeight(45)
-        self.btn_save.setStyleSheet("background-color: #27AE60; color: white; font-weight: bold; border-radius: 5px;")
+        self.btn_save.setProperty("variant", "primary")
         self.btn_save.clicked.connect(self.save_to_rom)
         
-        self.btn_refresh = QPushButton(tr("btn_bulk_refresh"))
+        self.btn_refresh = QPushButton(_t("btn_bulk_refresh"))
         self.btn_refresh.clicked.connect(self.refresh_data)
         
         btn_layout.addWidget(self.btn_refresh)
         btn_layout.addWidget(self.btn_save)
         layout.addLayout(btn_layout)
+
+    def refresh_translations(self):
+        param_key = self.property("tab_i18n_param_key")
+        if param_key:
+            self.category_label = _t(param_key)
+        self.warning_box.setText(_t("bulk_warning"))
+        self.header.setText(f"<b>{_t('bulk_title', category=self.category_label)}</b>")
+        self.editor.setPlaceholderText(_t("bulk_placeholder"))
+        self.btn_save.setText(_t("btn_bulk_sync", category=self.category_label.upper()))
+        self.btn_refresh.setText(_t("btn_bulk_refresh"))
 
     def refresh_data(self):
         """Carga los datos en formato CSV-like para edición rápida."""
@@ -94,9 +108,9 @@ class ItemBulkEditorWidget(QWidget):
                         changes += 1
                         
         if changes > 0:
-            QMessageBox.information(self, tr("title_bulk_sync"), 
-                                  tr("msg_bulk_success").format(count=changes))
+            QMessageBox.information(self, _t("title_bulk_sync"), 
+                                  _t("msg_bulk_success", count=changes))
             self.project.save_rom()
         else:
-            QMessageBox.warning(self, tr("title_no_changes"), tr("msg_no_changes"))
+            QMessageBox.warning(self, _t("title_no_changes"), _t("msg_no_changes"))
         self.refresh_data()

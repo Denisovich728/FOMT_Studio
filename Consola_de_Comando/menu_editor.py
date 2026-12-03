@@ -136,13 +136,15 @@ class MenuEditorWidget(QWidget):
             off = 0x003B24 + (i * 4)
             self.menu_definitions.append((off, f"HUD: {i}", "HUD / Tiempo"))
 
-        print(f"✅ Lista Limpia: {len(self.menu_definitions)} punteros verificados.")
+        print(f"[MenuEditor] Lista cargada: {len(self.menu_definitions)} punteros verificados.")
 
     def _init_ui(self):
         lang = get_lang_from_widget(self)
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel(tr("menu_editor_title", lang)))
-        layout.addWidget(QLabel(tr("menu_editor_desc", lang)))
+        self.lbl_title = QLabel(tr("menu_editor_title", lang))
+        self.lbl_desc = QLabel(tr("menu_editor_desc", lang))
+        layout.addWidget(self.lbl_title)
+        layout.addWidget(self.lbl_desc)
 
         self.table = QTableWidget()
         self.table.setColumnCount(5)
@@ -159,19 +161,33 @@ class MenuEditorWidget(QWidget):
         # Panel de Acciones (Fijado abajo)
         actions_panel = QHBoxLayout()
         
-        btn_save = QPushButton(tr("btn_save_sync_all", lang))
-        btn_save.setFixedHeight(45)
-        btn_save.setStyleSheet("background-color: #2ECC71; color: white; font-weight: bold; border-radius: 5px;")
-        btn_save.clicked.connect(self.save_all)
+        self.btn_save = QPushButton(tr("btn_save_sync_all", lang))
+        self.btn_save.setFixedHeight(45)
+        self.btn_save.setProperty("variant", "primary")
+        self.btn_save.clicked.connect(self.save_all)
         
-        btn_inject = QPushButton(tr("btn_inject_script", lang))
-        btn_inject.setFixedHeight(45)
-        btn_inject.setStyleSheet("background-color: #3498DB; color: white; font-weight: bold; border-radius: 5px;")
-        btn_inject.clicked.connect(self.inject_script_at_cursor)
+        self.btn_inject = QPushButton(tr("btn_inject_script", lang))
+        self.btn_inject.setFixedHeight(45)
+        self.btn_inject.setProperty("variant", "secondary")
+        self.btn_inject.clicked.connect(self.inject_script_at_cursor)
         
-        actions_panel.addWidget(btn_save)
-        actions_panel.addWidget(btn_inject)
+        actions_panel.addWidget(self.btn_save)
+        actions_panel.addWidget(self.btn_inject)
         layout.addLayout(actions_panel)
+
+    def refresh_translations(self):
+        lang = get_lang_from_widget(self)
+        self.lbl_title.setText(tr("menu_editor_title", lang))
+        self.lbl_desc.setText(tr("menu_editor_desc", lang))
+        self.btn_save.setText(tr("btn_save_sync_all", lang))
+        self.btn_inject.setText(tr("btn_inject_script", lang))
+        self.table.setHorizontalHeaderLabels([
+            tr("col_ptr_offset", lang),
+            tr("col_category", lang),
+            tr("col_function", lang),
+            tr("col_real_addr", lang),
+            tr("col_text_unlimited", lang)
+        ])
 
     def inject_script_at_cursor(self):
         """Abre el Script IDE para el puntero seleccionado."""
@@ -191,11 +207,14 @@ class MenuEditorWidget(QWidget):
         from Nucleos_Positronicos.Nucleo_de_Items.objetos import ItemParser
         self.table.setRowCount(len(self.menu_definitions))
         self.original_texts = []
+        temp_parser = ItemParser(self.project)
         for i, (ptr_off, label, category) in enumerate(self.menu_definitions):
             # Leer el puntero
             # Lógica de Lectura SlipSpace: Puntero vs Tabla de Sistema
             ptr_bytes = self.project.virtual_rom[ptr_off : ptr_off + 4]
-            if len(ptr_bytes) < 4: continue
+            if len(ptr_bytes) < 4:
+                self.original_texts.append("")
+                continue
             
             gba_addr = struct.unpack("<I", ptr_bytes)[0]
             
@@ -211,7 +230,6 @@ class MenuEditorWidget(QWidget):
             real_off = gba_addr & 0x1FFFFFF
             
             # Leer el texto usando el ItemParser (que ya tiene la lógica robusta de 00)
-            temp_parser = ItemParser(self.project)
             text = temp_parser.read_string(gba_addr)
             
             self.original_texts.append(text)
@@ -232,7 +250,10 @@ class MenuEditorWidget(QWidget):
         count = 0
         
         for i in range(self.table.rowCount()):
-            new_text = self.table.cellWidget(i, 4).text()
+            cell_widget = self.table.cellWidget(i, 4)
+            if cell_widget is None:
+                continue
+            new_text = cell_widget.text()
             if new_text == self.original_texts[i]:
                 continue
                 

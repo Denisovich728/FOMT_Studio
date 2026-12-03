@@ -42,6 +42,31 @@ def tr(key: str, lang: str = "es") -> str:
     es_dict = TRANSLATIONS.get("es", {})
     return es_dict.get(key, key)
 
+def active_lang(fallback: str = "es") -> str:
+    """Idioma activo de la aplicacion, tal como lo guarda la ventana principal."""
+    try:
+        from PyQt6.QtCore import QSettings
+        lang = QSettings("FoMTStudio", "ModdingSuite").value("language", fallback)
+        if isinstance(lang, str) and lang in TRANSLATIONS:
+            return lang
+    except Exception:
+        pass
+    return fallback
+
+def t(key: str, **kwargs) -> str:
+    """
+    Traduce una clave con el idioma activo y rellena los huecos {nombre}.
+    Util en widgets creados sin ventana padre, donde no hay current_lang.
+    """
+    text = tr(key, active_lang())
+    if not kwargs:
+        return text
+    try:
+        return text.format(**kwargs)
+    except (KeyError, ValueError) as e:
+        print(f"[i18n] Error formateando '{key}': {e}")
+        return text
+
 def get_lang_from_widget(widget, fallback="es") -> str:
     """Obtiene el codigo de idioma actual inspeccionando la jerarquia de widgets Qt."""
     p = widget

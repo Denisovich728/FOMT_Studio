@@ -13,6 +13,8 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt
 from Consola_de_Comando.i18n import tr, get_lang_from_widget
+from Consola_de_Comando.themes import style
+from Banco_de_Datos.Utilidades.rutas import get_data_path
 
 class IntroTextEditorWidget(QWidget):
     """
@@ -23,10 +25,14 @@ class IntroTextEditorWidget(QWidget):
         super().__init__(parent)
         self.project = project
         self.lang = getattr(parent, 'current_lang', 'es') if parent else 'es'
-        self.mapping_path = os.path.join(
-            os.path.dirname(os.path.dirname(__file__)),
-            "Banco_de_Datos", "Cilixes", "fomt", "Fomt_Pointer_mapping_fomt.csv"
-        )
+        resolved_path = get_data_path("fomt", "Fomt_Pointer_mapping_fomt.csv")
+        if os.path.exists(resolved_path):
+            self.mapping_path = resolved_path
+        else:
+            self.mapping_path = os.path.join(
+                os.path.dirname(os.path.dirname(__file__)),
+                "Banco_de_Datos", "Cilixes", "fomt", "Fomt_Pointer_mapping_fomt.csv"
+            )
         self.mappings = []
         self.setup_ui()
         self.load_mapping()
@@ -37,19 +43,19 @@ class IntroTextEditorWidget(QWidget):
         
         # Toolbar
         toolbar = QHBoxLayout()
-        lbl = QLabel(tr("intro_editor_title", lang))
+        self.lbl_title = QLabel(tr("intro_editor_title", lang))
         
-        btn_refresh = QPushButton(tr("btn_refresh", lang))
-        btn_refresh.clicked.connect(self.load_mapping)
+        self.btn_refresh = QPushButton(tr("btn_refresh", lang))
+        self.btn_refresh.clicked.connect(self.load_mapping)
         
-        btn_save = QPushButton(tr("btn_save_all", lang))
-        btn_save.setStyleSheet("background-color: #388e3c; color: white; font-weight: bold;")
-        btn_save.clicked.connect(self.save_all)
+        self.btn_save = QPushButton(tr("btn_save_all", lang))
+        self.btn_save.setProperty("variant", "primary")
+        self.btn_save.clicked.connect(self.save_all)
         
-        toolbar.addWidget(lbl)
+        toolbar.addWidget(self.lbl_title)
         toolbar.addStretch()
-        toolbar.addWidget(btn_refresh)
-        toolbar.addWidget(btn_save)
+        toolbar.addWidget(self.btn_refresh)
+        toolbar.addWidget(self.btn_save)
         layout.addLayout(toolbar)
         
         # Table
@@ -62,13 +68,21 @@ class IntroTextEditorWidget(QWidget):
         ])
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         
-        # Estilo visual
-        self.table.setStyleSheet(
-            "QTableWidget { background-color: #1e1e1e; color: #d4d4d4; gridline-color: #333; font-family: 'Consolas'; }"
-            "QHeaderView::section { background-color: #333; color: white; padding: 4px; }"
-        )
+        # Estilo heredando tokens del tema activo
+        style(self.table, "QTableWidget {{ font-family: 'Consolas'; }}")
         
         layout.addWidget(self.table)
+
+    def refresh_translations(self):
+        lang = get_lang_from_widget(self)
+        self.lbl_title.setText(tr("intro_editor_title", lang))
+        self.btn_refresh.setText(tr("btn_refresh", lang))
+        self.btn_save.setText(tr("btn_save_all", lang))
+        self.table.setHorizontalHeaderLabels([
+            tr("col_orig_pointer", lang),
+            tr("col_decorated_text", lang),
+            tr("col_references", lang)
+        ])
 
     def load_mapping(self):
         lang = get_lang_from_widget(self)
@@ -208,8 +222,9 @@ class IntroTextEditorWidget(QWidget):
             else:
                 try:
                     buf.extend(text[i].encode('windows-1252'))
-                except:
-                    buf.append(ord(text[i]))
+                except Exception:
+                    code = ord(text[i])
+                    buf.append(code if code <= 255 else ord('?'))
                 i += 1
         return bytes(buf)
 
@@ -217,11 +232,14 @@ class IntroTextEditorWidget(QWidget):
         cambios = 0
         for i in range(self.table.rowCount()):
             item_ptr = self.table.item(i, 0)
+            item_txt = self.table.item(i, 1)
+            item_refs = self.table.item(i, 2)
+            if not item_ptr or not item_txt or not item_refs:
+                continue
             ptr_val_orig = item_ptr.data(Qt.ItemDataRole.UserRole)
-            txt_decorated = self.table.item(i, 1).text()
+            txt_decorated = item_txt.text()
             
             # Obtener lista de offsets de referencia desde el UserRole (Seguridad total)
-            item_refs = self.table.item(i, 2)
             refs_list = item_refs.data(Qt.ItemDataRole.UserRole)
             
             # Convertir a bytes
@@ -230,12 +248,13 @@ class IntroTextEditorWidget(QWidget):
             # Offset original del texto
             offset_text_orig = ptr_val_orig & 0x01FFFFFF
             
-            # Comparar con ROM actual
+            # Comparar con texto completo actual en ROM (hasta terminador 0x05)
             old_data = bytearray()
-            while len(old_data) < len(new_data):
+            while len(old_data) < 1000:
                 b = self.project.read_rom(offset_text_orig + len(old_data), 1)
                 if not b: break
                 old_data.extend(b)
+                if b == b'\x05': break
             
             if bytes(old_data) != new_data:
                 # 1. Asignar nuevo espacio

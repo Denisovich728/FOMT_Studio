@@ -20,6 +20,8 @@ from Nucleos_Positronicos.Nucleo_de_Mapas.mapas import (
 from Nucleos_Positronicos.Nucleo_de_Mapas.codec_tiles import (
     bgr555_to_rgb, rgb_to_bgr555, render_tiles_to_pil
 )
+from Consola_de_Comando.i18n import t as _t
+from Consola_de_Comando.themes import style
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -81,13 +83,14 @@ class TileViewerWidget(QWidget):
         # ── Toolbar ──
         tb = QHBoxLayout()
 
-        self.lbl_info = QLabel("Visor de Gráficos — Motor BlueSpider")
-        self.lbl_info.setStyleSheet("font-weight:bold; color:#00d8ff;")
+        self.lbl_info = QLabel(_t("tilev_title"))
+        style(self.lbl_info, "QLabel {{ font-weight: bold; color: {accent}; }}")
         tb.addWidget(self.lbl_info)
         tb.addStretch()
 
         # Paleta
-        tb.addWidget(QLabel("Paleta:"))
+        self.lbl_pal_title = QLabel(_t("tilev_palette"))
+        tb.addWidget(self.lbl_pal_title)
         self.combo_pal = QComboBox()
         self.combo_pal.setMinimumWidth(280)
         self.combo_pal.setItemDelegate(PaletteDelegate())
@@ -95,7 +98,8 @@ class TileViewerWidget(QWidget):
         tb.addWidget(self.combo_pal)
 
         # Ancho en tiles
-        tb.addWidget(QLabel("Ancho:"))
+        self.lbl_width_title = QLabel(_t("tilev_width"))
+        tb.addWidget(self.lbl_width_title)
         self.spin_width = QSpinBox()
         self.spin_width.setRange(4, 64)
         self.spin_width.setSingleStep(4)
@@ -107,14 +111,13 @@ class TileViewerWidget(QWidget):
         self.btn_8bpp = QPushButton("4bpp")
         self.btn_8bpp.setCheckable(True)
         self.btn_8bpp.setFixedWidth(55)
-        self.btn_8bpp.setStyleSheet(
-            "QPushButton { background:#1a2a1a; color:#88ff88; border:1px solid #226622; border-radius:3px; }"
-            "QPushButton:checked { background:#006600; color:white; }")
+        self.btn_8bpp.setProperty("variant", "secondary")
         self.btn_8bpp.toggled.connect(self._on_bpp_toggled)
         tb.addWidget(self.btn_8bpp)
 
         # Zoom
-        tb.addWidget(QLabel("Zoom:"))
+        self.lbl_zoom_title = QLabel(_t("tilev_zoom"))
+        tb.addWidget(self.lbl_zoom_title)
         self.slider_zoom = QSlider(Qt.Orientation.Horizontal)
         self.slider_zoom.setRange(1, 10)
         self.slider_zoom.setValue(3)
@@ -123,16 +126,16 @@ class TileViewerWidget(QWidget):
         tb.addWidget(self.slider_zoom)
 
         # Exportar
-        btn_export = QPushButton("⬇ Exportar PNG")
-        btn_export.clicked.connect(self._on_export_png)
-        tb.addWidget(btn_export)
+        self.btn_export = QPushButton(_t("tilev_btn_export"))
+        self.btn_export.clicked.connect(self._on_export_png)
+        tb.addWidget(self.btn_export)
 
         # Referencias
-        btn_refs = QPushButton("🔍 Refs")
-        btn_refs.clicked.connect(self._on_find_references)
-        tb.addWidget(btn_refs)
-        self.lbl_refs = QLabel("Refs: –")
-        self.lbl_refs.setStyleSheet("color:#ffa500; font-size:11px;")
+        self.btn_refs = QPushButton(_t("tilev_btn_refs"))
+        self.btn_refs.clicked.connect(self._on_find_references)
+        tb.addWidget(self.btn_refs)
+        self.lbl_refs = QLabel(_t("tilev_refs_none"))
+        style(self.lbl_refs, "QLabel {{ color: {warning}; font-size: 11px; }}")
         tb.addWidget(self.lbl_refs)
 
         root.addLayout(tb)
@@ -140,11 +143,22 @@ class TileViewerWidget(QWidget):
         # ── Canvas ──
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
-        self.scroll.setStyleSheet("background:#111; border:1px solid #333;")
+        style(self.scroll, "QScrollArea {{ background: {bg}; border: 1px solid {border}; }}")
         self.canvas = QLabel()
         self.canvas.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         self.scroll.setWidget(self.canvas)
         root.addWidget(self.scroll)
+
+    def refresh_translations(self):
+        if self._current_offset is None:
+            self.lbl_info.setText(_t("tilev_title"))
+        self.lbl_pal_title.setText(_t("tilev_palette"))
+        self.lbl_width_title.setText(_t("tilev_width"))
+        self.lbl_zoom_title.setText(_t("tilev_zoom"))
+        self.btn_export.setText(_t("tilev_btn_export"))
+        self.btn_refs.setText(_t("tilev_btn_refs"))
+        if self.combo_pal.count() > 0 and self.combo_pal.itemData(0) is None:
+            self.combo_pal.setItemText(0, _t("tilev_grayscale"))
 
     # ── Carga de gráfico ────────────────────────────────────────────
     def load_graphic(self, offset: int):
@@ -155,7 +169,7 @@ class TileViewerWidget(QWidget):
         self._current_offset = offset
         rom = self.project.base_rom_data
         if not rom:
-            self.canvas.setText("No hay ROM cargada.")
+            self.canvas.setText(_t("tilev_no_rom"))
             return
 
         try:
@@ -190,7 +204,7 @@ class TileViewerWidget(QWidget):
         """Recarga el combo con todas las paletas disponibles en el proyecto."""
         self.combo_pal.blockSignals(True)
         self.combo_pal.clear()
-        self.combo_pal.addItem("Escala de Grises", None)
+        self.combo_pal.addItem(_t("tilev_grayscale"), None)
 
         rom = self.project.base_rom_data
         banks = self.project.super_lib.data_banks
@@ -204,7 +218,7 @@ class TileViewerWidget(QWidget):
                 pal_obj = GBAPalette(raw_pal)
                 rgb_colors = [c[:3] for c in pal_obj.colors]  # sin alpha
                 idx = self.combo_pal.count()
-                self.combo_pal.addItem(f"Paleta 0x{offset:06X}", offset)
+                self.combo_pal.addItem(_t("tilev_pal_item", off=f"{offset:06X}"), offset)
                 self.combo_pal.setItemData(idx, rgb_colors, Qt.ItemDataRole.UserRole + 1)
                 self.palettes.append((offset, pal_obj))
             except:
@@ -220,7 +234,7 @@ class TileViewerWidget(QWidget):
         tile_bytes  = 64 if self.is_8bpp else GBATile.BYTES
         num_tiles   = len(self.raw_tiles) // tile_bytes
         if num_tiles == 0:
-            self.canvas.setText("Sin tiles válidos en este offset.")
+            self.canvas.setText(_t("tilev_no_tiles"))
             return
 
         # Obtener paleta activa
@@ -313,7 +327,7 @@ class TileViewerWidget(QWidget):
         if not self.raw_tiles:
             return
         path, _ = QFileDialog.getSaveFileName(
-            self, "Exportar Tileset", "tileset.png", "PNG (*.png)")
+            self, _t("tilev_dlg_export"), "tileset.png", _t("tilev_filter_png"))
         if not path:
             return
         pal_obj = self._current_palette_obj()
@@ -323,7 +337,7 @@ class TileViewerWidget(QWidget):
         img.save(path)
         w = self.window()
         if hasattr(w, 'status'):
-            w.status.showMessage(f"Tileset exportado → {path}")
+            w.status.showMessage(_t("tilev_exported_status", path=path))
 
     # ── Buscar referencias ──────────────────────────────────────────
     def _on_find_references(self):
@@ -332,7 +346,7 @@ class TileViewerWidget(QWidget):
         refs = self.project.super_lib.find_references(
             self.project.base_rom_data, self._current_offset)
         if not refs:
-            self.lbl_refs.setText("Refs: Ninguna")
+            self.lbl_refs.setText(_t("tilev_refs_empty"))
         else:
             self.lbl_refs.setText("Refs: " + ", ".join(f"0x{r:06X}" for r in refs[:3]) +
                                   ("…" if len(refs) > 3 else ""))

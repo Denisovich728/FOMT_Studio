@@ -8,12 +8,13 @@ import re
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, 
     QTabWidget, QSplitter, QTreeView, QMenuBar, QMenu,
-    QStatusBar, QFileDialog, QMessageBox, QLabel, QLineEdit, QPushButton
+    QStatusBar, QFileDialog, QMessageBox, QLabel, QLineEdit, QPushButton,
+    QDialog, QApplication
 )
-from PyQt6.QtCore import Qt, QSettings, QThread, pyqtSignal, QUrl
-from PyQt6.QtGui import QAction, QStandardItemModel, QStandardItem, QDesktopServices
+from PyQt6.QtCore import Qt, QSettings, QThread, pyqtSignal, QUrl, QTimer
+from PyQt6.QtGui import QAction, QActionGroup, QStandardItemModel, QStandardItem, QDesktopServices, QShortcut, QKeySequence, QCursor
 
-from Consola_de_Comando.themes import get_light_theme, get_dark_theme, get_matrix_theme, get_forerunner_theme, get_dracula_theme
+from Consola_de_Comando.themes import build_stylesheet, refresh_styles, style
 from Consola_de_Comando.i18n import tr
 from Nucleos_Positronicos.Nucleo_de_Imagenes.tile_editor_extreme import TileEditorWidget
 
@@ -34,8 +35,6 @@ from Consola_de_Comando.help_widget import HelpWidget
 from Nucleos_Positronicos.Nucleo_de_Sonido.visor_sonido import SappyAudioViewer
 from Nucleos_Positronicos.Nucleo_de_Sprites.visor_sprites import VisorSprites
 from Nucleos_Positronicos.Nucleo_de_Sprites.visor_metasprites import VisorMetasprites
-from PyQt6.QtGui import QAction, QShortcut, QKeySequence, QCursor
-from PyQt6.QtWidgets import QDialog
 from Consola_de_Comando.settings_dialog import SettingsDialog
 
 class FloatingWindow(QMainWindow):
@@ -44,13 +43,18 @@ class FloatingWindow(QMainWindow):
         self.setWindowTitle(title)
         self.setCentralWidget(widget)
         self.window_id = None
+        self.win_i18n_key = None
+        self.win_i18n_kwargs = {}
         self.orig_parent = parent
         self.resize(1300, 850)
 
     def closeEvent(self, event):
-        if self.orig_parent and hasattr(self.orig_parent, 'floating_windows'):
-            if self in self.orig_parent.floating_windows:
+        if self.orig_parent:
+            if hasattr(self.orig_parent, 'floating_windows') and self in self.orig_parent.floating_windows:
                 self.orig_parent.floating_windows.remove(self)
+            if hasattr(self.orig_parent, '_release_cached_widget'):
+                self.orig_parent._release_cached_widget(self.centralWidget())
+        self.deleteLater()
         super().closeEvent(event)
 
 class ProjectLoaderThread(QThread):
@@ -116,6 +120,13 @@ class ProjectLoaderThread(QThread):
             self.finished.emit(False, str(e))
 
 class FoMTStudioApp(QMainWindow):
+    _CACHED_EDITOR_ATTRS = (
+        "item_editor", "npc_editor", "pointer_editor", "menu_editor",
+        "script_ide", "block_editor", "theater_editor", "map_editor",
+        "tile_viewer", "tile_editor", "audio_viewer", "sprite_viewer",
+        "metasprite_viewer", "visor_animaciones", "intro_editor",
+    )
+
     def __init__(self):
         super().__init__()
         self.floating_windows = []
@@ -124,19 +135,14 @@ class FoMTStudioApp(QMainWindow):
         self.setMinimumSize(600, 400) # Reduced to allow small laptop screens
         self.showMaximized()
         
-        self.project = None
-        self.item_editor = None
-        self.npc_editor = None
-        self.pointer_editor = None
-        self.script_ide = None
-        self.block_editor = None
-        self.theater_editor = None
-        self.map_editor = None
-        self.tile_viewer = None
-        self.audio_viewer = None
-        self.sprite_viewer = None
-        self.metasprite_viewer = None
+        for attr in self._CACHED_EDITOR_ATTRS:
+            setattr(self, attr, None)
         self.cat_events_item = None
+        self.cat_npcs = None
+        self.cat_items = None
+        self.cat_bulk_items = None
+        self.cat_maps = None
+        self.item_bulk = None
         
         self.settings = QSettings("FoMTStudio", "ModdingSuite")
         self.current_lang = self.settings.value("language", "es")
@@ -168,6 +174,29 @@ class FoMTStudioApp(QMainWindow):
         ]
         self.konami_index = 0
         self._setup_ai_dock() # Inicializar terminal lateral
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        QTimer.singleShot(500, self._check_for_crash_report)
+
+    def _require_project(self, title_key="tab_notice") -> bool:
+        if not self.project:
+            QMessageBox.warning(
+                self,
+                tr(title_key, self.current_lang),
+                tr("msg_must_load_rom", self.current_lang),
+            )
+            return False
+        return True
+
+    def _clear_cached_editors(self):
+        for attr in self._CACHED_EDITOR_ATTRS:
+            setattr(self, attr, None)
+
+    def _release_cached_widget(self, widget):
+        if widget is None:
+            return
+        for attr in self._CACHED_EDITOR_ATTRS:
+            if getattr(self, attr, None) is widget:
+                setattr(self, attr, None)
         
     def keyPressEvent(self, event):
         # Konami Code logic
@@ -180,6 +209,7 @@ class FoMTStudioApp(QMainWindow):
         else:
             self.konami_index = 0
         super().keyPressEvent(event)
+
     def _open_settings_dialog(self):
         dlg = SettingsDialog(self)
         dlg.exec()
@@ -187,15 +217,24 @@ class FoMTStudioApp(QMainWindow):
     def toggle_ai_copilot(self):
         self.ai_copilot_active = not self.ai_copilot_active
         self.settings.setValue("ai_copilot_active", self.ai_copilot_active)
-        
-        status = "Activado" if self.ai_copilot_active else "Desactivado"
-        # We can also translate this MessageBox later!
-        QMessageBox.information(self, "AI Copilot", f"Copiloto de IA {status}.\nEsta preferencia se ha guardado para futuras sesiones.")
+        lang = self.current_lang
+        status = tr("app_state_enabled" if self.ai_copilot_active else "app_state_disabled", lang)
+        QMessageBox.information(
+            self,
+            tr("app_copilot_title", lang),
+            tr("app_copilot_toggled", lang).format(state=status),
+        )
         
         if self.script_ide:
             self.script_ide.update_ai_status(self.ai_copilot_active)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self._check_for_crash_report()
+        for i in range(self.tabs.count()):
+            w = self.tabs.widget(i)
+            if isinstance(w, ScriptIDEWidget):
+                w.update_ai_status(self.ai_copilot_active)
+        for win in self.floating_windows:
+            w = win.centralWidget()
+            if isinstance(w, ScriptIDEWidget):
+                w.update_ai_status(self.ai_copilot_active)
 
     def _setup_ai_dock(self):
         """Crea el panel lateral de la terminal de IA integrado en el splitter."""
@@ -235,6 +274,8 @@ class FoMTStudioApp(QMainWindow):
 
     def _open_default_event_editor(self):
         """Abre o enfoca la pestaña del editor de código de eventos."""
+        if not self._require_project("tb_event_editor"):
+            return None
         for i in range(self.tabs.count()):
             widget = self.tabs.widget(i)
             if type(widget).__name__ == "ScriptIDEWidget":
@@ -245,26 +286,27 @@ class FoMTStudioApp(QMainWindow):
 
     def open_or_switch_tab(self, tab_key):
         """Abre un editor como pestaña bajo demanda o cambia a él si ya existe."""
-        if not self.project:
-            QMessageBox.warning(self, tr("tab_notice", self.current_lang), tr("msg_must_load_rom", self.current_lang))
+        if not self._require_project("tab_notice"):
             return None
         lang = self.current_lang
-        tab_name_map = {
-            "items": tr("tab_items", lang),
-            "npcs": tr("tab_npcs", lang),
-            "pointers": tr("tab_pointers", lang),
-            "menu_editor": tr("tab_menu_editor", lang),
-            "tile_editor": tr("tab_tile_editor", lang),
-            "sprites": "Sprites & Portraits",
-            "audio": tr("tab_audio", lang),
-            "metasprites": "Metasprites",
-            "animaciones": "Animaciones",
+        tab_i18n_map = {
+            "items": "tab_items",
+            "npcs": "tab_npcs",
+            "pointers": "tab_pointers",
+            "menu_editor": "tab_menu_editor",
+            "tile_editor": "tab_tile_editor",
+            "sprites": "tab_sprites",
+            "audio": "tab_audio",
+            "metasprites": "tab_metasprites",
+            "animaciones": "menu_anim_viewer",
         }
-        target_title = tab_name_map.get(tab_key, tab_key)
+        i18n_key = tab_i18n_map.get(tab_key, tab_key)
+        target_title = tr(i18n_key, lang)
         for i in range(self.tabs.count()):
-            if self.tabs.tabText(i) == target_title:
+            existing = self.tabs.widget(i)
+            if existing and existing.property("tab_key") == tab_key:
                 self.tabs.setCurrentIndex(i)
-                return self.tabs.widget(i)
+                return existing
 
         widget = None
         if tab_key == "items":
@@ -284,7 +326,10 @@ class FoMTStudioApp(QMainWindow):
                 self.menu_editor = MenuEditorWidget(self.project, self)
             widget = self.menu_editor
         elif tab_key == "tile_editor":
-            widget = TileEditorWidget(project=self.project)
+            if not getattr(self, 'tile_editor', None):
+                self.tile_editor = TileEditorWidget(project=self.project)
+                self.tile_editor.dataPersisted.connect(self._on_tile_editor_persisted)
+            widget = self.tile_editor
         elif tab_key == "sprites":
             if not getattr(self, 'sprite_viewer', None):
                 self.sprite_viewer = VisorSprites(self)
@@ -296,11 +341,148 @@ class FoMTStudioApp(QMainWindow):
             widget = self.audio_viewer
 
         if widget:
+            widget.setProperty("tab_key", tab_key)
+            widget.setProperty("tab_i18n_key", i18n_key)
             idx = self.tabs.addTab(widget, target_title)
             self.tabs.setCurrentIndex(idx)
             self.apply_theme(self.current_theme)
             return widget
         return None
+
+    def _build_toolbar(self):
+        """Construye (o reconstruye al cambiar de idioma) la barra de herramientas principal."""
+        from PyQt6.QtWidgets import QMenu, QToolButton
+        explorer_visible = self.action_toggle_explorer.isChecked() if hasattr(self, "action_toggle_explorer") else True
+        self.toolbar.clear()
+
+        # 1. Explorador lateral
+        self.action_toggle_explorer = QAction(tr("tb_explorer", self.current_lang), self)
+        self.action_toggle_explorer.setCheckable(True)
+        self.action_toggle_explorer.setChecked(explorer_visible)
+        self.action_toggle_explorer.toggled.connect(self._toggle_explorer)
+        self.toolbar.addAction(self.action_toggle_explorer)
+        
+        self.toolbar.addSeparator()
+
+        # 2. Proyecto y ROM
+        act_save = QAction(tr("tb_save_rom", self.current_lang), self)
+        act_save.triggered.connect(self.action_save_project)
+        self.toolbar.addAction(act_save)
+        save_btn = self.toolbar.widgetForAction(act_save)
+        if save_btn is not None:
+            save_btn.setProperty("variant", "primary")
+
+        act_compile = QAction(tr("tb_compile_rom", self.current_lang), self)
+        act_compile.triggered.connect(self.action_compile_rom)
+        self.toolbar.addAction(act_compile)
+
+        self.toolbar.addSeparator()
+
+        # 3. Editor Principal de Espacio de Trabajo y Base de Datos de NPCs
+        act_code = QAction(tr("tb_event_editor", self.current_lang), self)
+        act_code.setToolTip(tr("tb_event_editor_tip", self.current_lang))
+        act_code.triggered.connect(self._open_default_event_editor)
+        self.toolbar.addAction(act_code)
+
+        act_npcs = QAction(tr("tb_npc_db", self.current_lang), self)
+        act_npcs.setToolTip(tr("tb_npc_db_tip", self.current_lang))
+        act_npcs.triggered.connect(lambda: self.open_or_switch_tab("npcs"))
+        self.toolbar.addAction(act_npcs)
+
+        self.toolbar.addSeparator()
+
+        # 4. Cuadro desplegable de Más Herramientas (Centralizado)
+        btn_more = QToolButton(self)
+        btn_more.setText(tr("tb_more_tools", self.current_lang))
+        btn_more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu_more = QMenu(self)
+
+        # --- Editores de Interfaz ---
+        m_ui = menu_more.addMenu(tr("cat_editors_ui", self.current_lang))
+        m_ui.addAction(tr("menu_ui_texts", self.current_lang), self.open_menu_editor)
+        m_ui.addAction(tr("menu_intro_texts", self.current_lang), self.open_intro_editor)
+
+        # --- Gráficos & Audio ---
+        m_ga = menu_more.addMenu(tr("cat_graphics_audio", self.current_lang))
+        m_ga.addAction(tr("tab_metasprites", self.current_lang), self._open_visor_metasprites)
+        m_ga.addAction(tr("tab_sprites", self.current_lang), lambda: self.open_or_switch_tab("sprites"))
+        m_ga.addAction(tr("menu_anim_viewer", self.current_lang), self._open_visor_animaciones)
+        m_ga.addAction(tr("menu_anim_extractor", self.current_lang), self._open_anim_extractor)
+        m_ga.addAction(tr("tab_tile_editor", self.current_lang), self._open_tile_editor_extreme)
+        m_ga.addAction(tr("tab_audio_sappy", self.current_lang), lambda: self.open_or_switch_tab("audio"))
+
+        # --- Datos y Mapas ---
+        m_dm = menu_more.addMenu(tr("cat_data_maps", self.current_lang))
+        m_dm.addAction(tr("tab_map_editor", self.current_lang), self._open_map_viewer)
+        m_dm.addAction(tr("tab_npc_visual", self.current_lang), self._open_visor_npc)
+        m_dm.addAction(tr("menu_npc_routines", self.current_lang), self._open_editor_rutinas_npc)
+
+        # --- Base de Datos Interna (RAW) ---
+        m_db = menu_more.addMenu(tr("cat_internal_db", self.current_lang))
+        m_db.addAction(tr("tab_npc_raw", self.current_lang), lambda: self.open_or_switch_tab("npcs"))
+        m_db.addAction(tr("tab_item_raw", self.current_lang), lambda: self.open_or_switch_tab("items"))
+        m_db.addAction(tr("tab_menu_editor", self.current_lang), self.open_menu_editor)
+        m_db.addAction(tr("tab_pointer_editor", self.current_lang), lambda: self.open_or_switch_tab("pointers"))
+
+        # --- Volcado Masivo ---
+        m_bulk = menu_more.addMenu(tr("menu_bulk_items", self.current_lang))
+        m_bulk.addAction(
+            tr("bulk_tools", self.current_lang),
+            lambda: self.open_bulk_items(tr("bulk_tools", self.current_lang), "Herramienta", param_key="bulk_tools"),
+        )
+        m_bulk.addAction(
+            tr("bulk_foods", self.current_lang),
+            lambda: self.open_bulk_items(tr("bulk_foods", self.current_lang), "Consumible/Comida", param_key="bulk_foods"),
+        )
+        m_bulk.addAction(
+            tr("bulk_misc", self.current_lang),
+            lambda: self.open_bulk_items(tr("bulk_misc", self.current_lang), "Artículo", param_key="bulk_misc"),
+        )
+
+        menu_more.addSeparator()
+
+        # --- Parches y Modificaciones del Juego ---
+        m_patch = menu_more.addMenu(tr("menu_patches", self.current_lang))
+        m_patch.addAction(tr("patch_n", self.current_lang), self._apply_n_patch)
+        m_patch.addAction(tr("patch_z_sort", self.current_lang), self._apply_z_sorting_patch)
+        m_patch.addAction(tr("patch_stairs", self.current_lang), self._apply_stairs_patch)
+        m_patch.addAction(tr("patch_teleport", self.current_lang), self._apply_teleport_stone_patch)
+
+        menu_more.addSeparator()
+
+        # --- Apartado de Herramientas ---
+        m_tools = menu_more.addMenu(tr("cat_tools", self.current_lang))
+        m_tools.addAction(tr("patch_flags_expand", self.current_lang), self._open_memory_extend_dialog)
+        m_tools.addAction(tr("menu_save_editor", self.current_lang), self.open_save_editor)
+        m_tools.addAction(tr("menu_shop_editor", self.current_lang), self.open_shop_editor)
+
+        btn_more.setMenu(menu_more)
+        self.toolbar.addWidget(btn_more)
+
+        # 5. Aviso compacto del soporte de la N (a la derecha de la barra)
+        from PyQt6.QtWidgets import QSizePolicy
+        spacer = QWidget()
+        spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.toolbar.addWidget(spacer)
+        self.btn_n = QPushButton()
+        self.btn_n.setObjectName("chipN")
+        self.btn_n.clicked.connect(self._apply_n_patch)
+        self.toolbar.addWidget(self.btn_n)
+        self._refresh_n_chip()
+
+    def _set_n_state(self, state):
+        """Estado del soporte de la N: 'sin_rom', 'pendiente' o 'activo'."""
+        self._n_state = state
+        self._refresh_n_chip()
+
+    def _refresh_n_chip(self):
+        state = getattr(self, "_n_state", "sin_rom")
+        self.btn_n.setText(tr("btn_n_active" if state == "activo" else "btn_install_n", self.current_lang))
+        self.btn_n.setToolTip(tr("patch_n", self.current_lang))
+        self.btn_n.setEnabled(state == "pendiente")
+        self.btn_n.setProperty("estado", state)
+        self.btn_n.style().unpolish(self.btn_n)
+        self.btn_n.style().polish(self.btn_n)
 
     def _setup_ui(self):
         central_widget = QWidget()
@@ -309,11 +491,10 @@ class FoMTStudioApp(QMainWindow):
         
         # --- BARRA DE HERRAMIENTAS PRINCIPAL (TOOLBAR) ---
         from PyQt6.QtWidgets import QToolBar
-        self.toolbar = QToolBar("Barra de Herramientas Principal")
+        self.toolbar = QToolBar(tr("app_toolbar_title", self.current_lang))
         self.toolbar.setMovable(False)
         self.addToolBar(self.toolbar)
-        self.action_toggle_explorer = None
-        self._setup_toolbar()
+        self._build_toolbar()
         
         self.main_splitter = QSplitter(Qt.Orientation.Horizontal)
         self.main_splitter.setHandleWidth(6)
@@ -323,30 +504,9 @@ class FoMTStudioApp(QMainWindow):
         
         left_panel = QVBoxLayout()
         
-        self.btn_n = QPushButton(tr('btn_install_n', self.current_lang))
-        self.btn_n.setStyleSheet("""
-            QPushButton {
-                background-color: #E74C3C;
-                color: white;
-                font-size: 28px;
-                font-weight: bold;
-                border-radius: 8px;
-                padding: 15px;
-                margin-bottom: 10px;
-            }
-            QPushButton:hover {
-                background-color: #C0392B;
-            }
-            QPushButton:disabled {
-                background-color: #27AE60;
-                color: white;
-            }
-        """)
-        self.btn_n.clicked.connect(self._apply_n_patch)
-        self.btn_n.setEnabled(False)
-        left_panel.addWidget(self.btn_n)
         
         self.search_bar = QLineEdit()
+        self.search_bar.setMinimumWidth(0)
         self.search_bar.setPlaceholderText(tr("search_placeholder", self.current_lang))
         from PyQt6.QtCore import QTimer
         self.search_timer = QTimer(self)
@@ -356,6 +516,7 @@ class FoMTStudioApp(QMainWindow):
         self.search_bar.textChanged.connect(self.on_search_text_changed)
         
         self.tree_view = QTreeView()
+        self.tree_view.setMinimumWidth(0)
         self.tree_model = QStandardItemModel()
         self.tree_model.setHorizontalHeaderLabels([tr("explorer_header", self.current_lang)])
         self.tree_view.setModel(self.tree_model)
@@ -366,10 +527,8 @@ class FoMTStudioApp(QMainWindow):
         left_panel.addWidget(self.tree_view)
         
         left_widget = QWidget()
-        left_widget.setLayout(left_panel)
         left_widget.setMinimumWidth(0)
-        self.tree_view.setMinimumWidth(0)
-        self.search_bar.setMinimumWidth(0)
+        left_widget.setLayout(left_panel)
         self.main_splitter.addWidget(left_widget)
         
         self.tabs = QTabWidget()
@@ -462,109 +621,6 @@ class FoMTStudioApp(QMainWindow):
                 # El widget ya fue eliminado por force_hide_startup_splash
                 pass
             
-    def _setup_toolbar(self):
-        self.toolbar.clear()
-        from PyQt6.QtWidgets import QMenu, QToolButton
-        from PyQt6.QtGui import QAction
-        lang = self.current_lang
-
-        # 1. Explorador lateral
-        is_checked = True
-        if hasattr(self, "action_toggle_explorer") and self.action_toggle_explorer is not None:
-            is_checked = self.action_toggle_explorer.isChecked()
-        elif hasattr(self, "main_splitter") and self.main_splitter.count() > 0:
-            is_checked = self.main_splitter.widget(0).isVisible()
-        self.action_toggle_explorer = QAction(tr("tb_explorer", lang), self)
-        self.action_toggle_explorer.setCheckable(True)
-        self.action_toggle_explorer.setChecked(is_checked)
-        self.action_toggle_explorer.toggled.connect(self._toggle_explorer)
-        self.toolbar.addAction(self.action_toggle_explorer)
-
-        self.toolbar.addSeparator()
-
-        # 2. Proyecto y ROM
-        act_save = QAction(tr("tb_save_rom", lang), self)
-        act_save.triggered.connect(self.action_save_project)
-        self.toolbar.addAction(act_save)
-
-        act_compile = QAction(tr("tb_compile_rom", lang), self)
-        act_compile.triggered.connect(self.action_compile_rom)
-        self.toolbar.addAction(act_compile)
-
-        self.toolbar.addSeparator()
-
-        # 3. Editor Principal de Espacio de Trabajo y Base de Datos de NPCs
-        act_code = QAction(tr("tb_event_editor", lang), self)
-        act_code.setToolTip(tr("tb_event_editor_tip", lang))
-        act_code.triggered.connect(self._open_default_event_editor)
-        self.toolbar.addAction(act_code)
-
-        act_npcs = QAction(tr("tb_npc_db", lang), self)
-        act_npcs.setToolTip(tr("tb_npc_db_tip", lang))
-        act_npcs.triggered.connect(lambda: self.open_or_switch_tab("npcs"))
-        self.toolbar.addAction(act_npcs)
-
-        self.toolbar.addSeparator()
-
-        # 4. Cuadro desplegable de Más Herramientas (Centralizado)
-        btn_more = QToolButton(self)
-        btn_more.setText(tr("tb_more_tools", lang))
-        btn_more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        menu_more = QMenu(self)
-
-        # --- Editores de Interfaz ---
-        m_ui = menu_more.addMenu(tr("cat_editors_ui", lang))
-        m_ui.addAction(tr("menu_ui_texts", lang), self.open_menu_editor)
-        m_ui.addAction(tr("menu_intro_texts", lang), self.open_intro_editor)
-
-        # --- Gráficos & Audio ---
-        m_ga = menu_more.addMenu(tr("cat_graphics_audio", lang))
-        m_ga.addAction(tr("tab_metasprites", lang), self._open_visor_metasprites)
-        m_ga.addAction(tr("tab_sprites", lang), lambda: self.open_or_switch_tab("sprites"))
-        m_ga.addAction(tr("menu_anim_viewer", lang), self._open_visor_animaciones)
-        m_ga.addAction(tr("menu_anim_extractor", lang), self._open_anim_extractor)
-        m_ga.addAction(tr("tab_tile_editor", lang), self._open_tile_editor_extreme)
-        m_ga.addAction(tr("tab_audio_sappy", lang), lambda: self.open_or_switch_tab("audio"))
-
-        # --- Datos y Mapas ---
-        m_dm = menu_more.addMenu(tr("cat_data_maps", lang))
-        m_dm.addAction(tr("tab_map_editor", lang), self._open_map_viewer)
-        m_dm.addAction(tr("tab_npc_visual", lang), self._open_visor_npc)
-        m_dm.addAction(tr("menu_npc_routines", lang), self._open_editor_rutinas_npc)
-
-        # --- Base de Datos Interna (RAW) ---
-        m_db = menu_more.addMenu(tr("cat_internal_db", lang))
-        m_db.addAction(tr("tab_npc_raw", lang), lambda: self.open_or_switch_tab("npcs"))
-        m_db.addAction(tr("tab_item_raw", lang), lambda: self.open_or_switch_tab("items"))
-        m_db.addAction(tr("tab_menu_editor", lang), self.open_menu_editor)
-        m_db.addAction(tr("tab_pointer_editor", lang), lambda: self.open_or_switch_tab("pointers"))
-
-        # --- Volcado Masivo ---
-        m_bulk = menu_more.addMenu(tr("menu_bulk_items", lang))
-        m_bulk.addAction(tr("bulk_tools", lang), lambda: self.open_bulk_items(tr("bulk_tools", lang), "Herramienta"))
-        m_bulk.addAction(tr("bulk_foods", lang), lambda: self.open_bulk_items(tr("bulk_foods", lang), "Consumible/Comida"))
-        m_bulk.addAction(tr("bulk_misc", lang), lambda: self.open_bulk_items(tr("bulk_misc", lang), "Artículo"))
-
-        menu_more.addSeparator()
-
-        # --- Parches y Modificaciones del Juego ---
-        m_patch = menu_more.addMenu(tr("menu_patches", lang))
-        m_patch.addAction(tr("patch_n", lang), self._apply_n_patch)
-        m_patch.addAction(tr("patch_z_sort", lang), self._apply_z_sorting_patch)
-        m_patch.addAction(tr("patch_stairs", lang), self._apply_stairs_patch)
-        m_patch.addAction(tr("patch_teleport", lang), self._apply_teleport_stone_patch)
-
-        menu_more.addSeparator()
-
-        # --- Apartado de Herramientas ---
-        m_tools = menu_more.addMenu(tr("cat_tools", lang))
-        m_tools.addAction(tr("patch_flags_expand", lang), self._open_memory_extend_dialog)
-        m_tools.addAction(tr("menu_save_editor", lang), self.open_save_editor)
-        m_tools.addAction(tr("menu_shop_editor", lang), self.open_shop_editor)
-
-        btn_more.setMenu(menu_more)
-        self.toolbar.addWidget(btn_more)
-
     def _setup_menu(self):
         menubar = self.menuBar()
         lang = self.current_lang
@@ -587,19 +643,34 @@ class FoMTStudioApp(QMainWindow):
         
         config_menu = menubar.addMenu(tr("menu_config", lang))
         theme_menu = config_menu.addMenu(tr("menu_theme", lang))
-        light_action = QAction(tr("theme_light", lang), self)
-        light_action.triggered.connect(lambda: self.apply_theme("light"))
-        dark_action = QAction(tr("theme_dark", lang), self)
-        dark_action.triggered.connect(lambda: self.apply_theme("dark"))
-        theme_menu.addAction("Dracula (VS Code)", lambda: self.apply_theme("dracula"))
-        theme_menu.addAction("Matrix", lambda: self.apply_theme("matrix"))
-        theme_menu.addAction("Forerunner", lambda: self.apply_theme("forerunner"))
-        theme_menu.addActions([light_action, dark_action])
+        self._theme_group = QActionGroup(self)
+        self._theme_group.setExclusive(True)
+        self._theme_actions = {}
+        theme_items = [
+            ("dracula", tr("theme_dracula", lang)),
+            ("matrix", tr("theme_matrix", lang)),
+            ("forerunner", tr("theme_forerunner", lang)),
+            ("light", tr("theme_light", lang)),
+            ("dark", tr("theme_dark", lang)),
+        ]
+        for t_code, t_label in theme_items:
+            act = QAction(t_label, self)
+            act.setCheckable(True)
+            act.setChecked(t_code == self.current_theme)
+            act.triggered.connect(lambda checked, tc=t_code: self.apply_theme(tc))
+            self._theme_group.addAction(act)
+            theme_menu.addAction(act)
+            self._theme_actions[t_code] = act
         
         lang_menu = config_menu.addMenu(tr("menu_lang", lang))
+        lang_group = QActionGroup(self)
+        lang_group.setExclusive(True)
         for l_code in ["es", "en", "jp", "ru", "de", "zh", "hi", "pt"]:
             act = QAction(tr(f"lang_{l_code}", lang), self)
+            act.setCheckable(True)
+            act.setChecked(l_code == lang)
             act.triggered.connect(lambda checked, lc=l_code: self.apply_language(lc))
+            lang_group.addAction(act)
             lang_menu.addAction(act)
             
         config_menu.addSeparator()
@@ -607,14 +678,12 @@ class FoMTStudioApp(QMainWindow):
         settings_action.setShortcut("Ctrl+Alt+S")
         settings_action.triggered.connect(self._open_settings_dialog)
         config_menu.addAction(settings_action)
-        
 
-        
         tools_menu = menubar.addMenu(tr("cat_tools", lang))
         tools_menu.addAction(tr("patch_flags_expand", lang), self._open_memory_extend_dialog)
         tools_menu.addAction(tr("menu_save_editor", lang), self.open_save_editor)
         tools_menu.addAction(tr("menu_shop_editor", lang), self.open_shop_editor)
-
+        
         help_menu = menubar.addMenu(tr("menu_help", lang))
         shortcuts_action = QAction(tr("tab_help", lang), self)
         shortcuts_action.triggered.connect(self._on_action_help)
@@ -623,83 +692,141 @@ class FoMTStudioApp(QMainWindow):
     def apply_theme(self, theme_name):
         self.current_theme = theme_name
         self.settings.setValue("theme", theme_name)
-        if theme_name == "light":
-            self.setStyleSheet(get_light_theme())
-        elif theme_name == "dark":
-            self.setStyleSheet(get_dark_theme())
-        elif theme_name == "dracula":
-            self.setStyleSheet(get_dracula_theme())
-        elif theme_name == "matrix":
-            self.setStyleSheet(get_matrix_theme())
-        elif theme_name == "forerunner":
-            self.setStyleSheet(get_forerunner_theme())
+        qss = build_stylesheet(theme_name)
+        app_inst = QApplication.instance()
+        if app_inst is not None:
+            self.setStyleSheet("")
+            app_inst.setStyleSheet(qss)
         else:
-            self.setStyleSheet(get_light_theme())
+            self.setStyleSheet(qss)
+
+        if hasattr(self, "_theme_actions") and theme_name in self._theme_actions:
+            self._theme_actions[theme_name].setChecked(True)
+
+        # Paneles ya abiertos: volver a aplicar sus estilos con los colores del tema nuevo
+        refresh_styles()
         
         for i in range(self.tabs.count()):
             widget = self.tabs.widget(i)
-            if hasattr(widget, "highlighter") and widget.highlighter:
+            if hasattr(widget, "highlighter") and widget.highlighter and hasattr(widget.highlighter, "update_colors"):
                 widget.highlighter.update_colors(theme_name)
+            if hasattr(widget, "on_theme_changed"):
+                widget.on_theme_changed(theme_name)
         
         for win in self.floating_windows:
             w = win.centralWidget()
-            if hasattr(w, "highlighter") and w.highlighter:
+            if hasattr(w, "highlighter") and w.highlighter and hasattr(w.highlighter, "update_colors"):
                 w.highlighter.update_colors(theme_name)
+            if hasattr(w, "on_theme_changed"):
+                w.on_theme_changed(theme_name)
+
+        if hasattr(self, "ai_terminal") and self.ai_terminal and hasattr(self.ai_terminal, "on_theme_changed"):
+            self.ai_terminal.on_theme_changed(theme_name)
 
     def apply_language(self, lang_code):
         self.current_lang = lang_code
         self.settings.setValue("language", lang_code)
         self.menuBar().clear()
         self._setup_menu()
-        if hasattr(self, "toolbar") and self.toolbar:
-            self._setup_toolbar()
-        if hasattr(self, "search_bar") and self.search_bar:
-            self.search_bar.setPlaceholderText(tr("search_placeholder", lang_code))
+        self._build_toolbar()
+        self.toolbar.setWindowTitle(tr("app_toolbar_title", lang_code))
+        self.search_bar.setPlaceholderText(tr("search_placeholder", lang_code))
         if hasattr(self, "btn_n") and self.btn_n:
-            self.btn_n.setText(tr('btn_install_n', lang_code))
+            self._refresh_n_chip()
         title_hint = tr('explorer_title', lang_code)
         self.setWindowTitle(f"FoMT Studio - {title_hint}")
         self.status.showMessage(tr("status_ready", lang_code))
 
-        # Actualizar pestañas abiertas que soporten re-traducción
-        if hasattr(self, "tabs") and self.tabs:
-            tab_name_keys = {
-                "ItemEditorWidget": "tab_items",
-                "NpcEditorWidget": "tab_npcs",
-                "MasterPointerEditor": "tab_pointers",
-                "MenuEditorWidget": "tab_menu_editor",
-                "TileEditorWidget": "tab_tile_editor",
-                "SappyAudioViewer": "tab_audio",
-                "EditorRutinasNPCWidget": "tab_npc_routines"
-            }
-            for i in range(self.tabs.count()):
-                w = self.tabs.widget(i)
-                if hasattr(w, "retranslate_ui"):
-                    try:
-                        w.retranslate_ui(lang_code)
-                    except Exception:
-                        pass
-                cname = type(w).__name__
-                if cname in tab_name_keys:
-                    k = tab_name_keys[cname]
-                    self.tabs.setTabText(i, tr(k, lang_code))
-
-        if hasattr(self, "floating_windows"):
-            for win in self.floating_windows:
-                w = win.centralWidget()
-                if hasattr(w, "retranslate_ui"):
-                    try:
-                        w.retranslate_ui(lang_code)
-                    except Exception:
-                        pass
-                if getattr(win, 'window_id', None) == "editor_rutinas_npc":
-                    win.setWindowTitle(tr("menu_npc_routines", lang_code))
-
         if self.project:
-            self._on_project_loaded()
+            proj_label = tr("explorer_proj", lang_code).format(name=self.project.name)
+            self.tree_model.setHorizontalHeaderLabels([proj_label])
+            if getattr(self, "cat_npcs", None):
+                self.cat_npcs.setText(tr("cat_npcs", lang_code))
+            if getattr(self, "cat_items", None):
+                self.cat_items.setText(tr("cat_items", lang_code))
+            if getattr(self, "cat_bulk_items", None):
+                self.cat_bulk_items.setText(tr("app_cat_bulk_items", lang_code))
+                if getattr(self, "item_bulk", None):
+                    self.item_bulk.setText(tr("app_item_bulk_entry", lang_code))
+            if getattr(self, "cat_events_item", None):
+                ev_count = self.cat_events_item.rowCount()
+                self.cat_events_item.setText(f"{tr('cat_events', lang_code)} ({ev_count})")
+                for r in range(ev_count):
+                    ev_item = self.cat_events_item.child(r)
+                    if ev_item is not None:
+                        eid = ev_item.data(Qt.ItemDataRole.UserRole)
+                        if eid is not None:
+                            ev_item.setText(self.project.super_lib.get_baptized_name(eid, "", lang=lang_code))
+            if getattr(self, "cat_maps", None):
+                self.cat_maps.setText(tr("cat_maps", lang_code))
+                map_prefix = tr("app_map_prefix", lang_code)
+                for r in range(self.cat_maps.rowCount()):
+                    m_item = self.cat_maps.child(r)
+                    if m_item is not None:
+                        mid = m_item.data(Qt.ItemDataRole.UserRole)
+                        if mid is not None:
+                            m_name = self.project.super_lib.get_map_name_hint(mid, lang=lang_code)
+                            m_item.setText(f"{map_prefix} {mid:03d}: {m_name}")
         else:
             header_text = tr("explorer_header", lang_code)
             self.tree_model.setHorizontalHeaderLabels([header_text])
+
+        tab_name_keys = {
+            "ItemEditorWidget": "tab_items",
+            "NpcEditorWidget": "tab_npcs",
+            "MasterPointerEditor": "tab_pointers",
+            "MenuEditorWidget": "tab_menu_editor",
+            "TileEditorWidget": "tab_tile_editor",
+            "SappyAudioViewer": "tab_audio",
+            "EditorRutinasNPCWidget": "menu_npc_routines",
+        }
+        # Actualizar pestañas y ventanas flotantes abiertas sin destruir su contenido
+        for i in range(self.tabs.count()):
+            widget = self.tabs.widget(i)
+            if not widget:
+                continue
+            tab_i18n_key = widget.property("tab_i18n_key")
+            if tab_i18n_key:
+                param_key = widget.property("tab_i18n_param_key")
+                if param_key:
+                    self.tabs.setTabText(i, tr(tab_i18n_key, lang_code).format(label=tr(param_key, lang_code)))
+                else:
+                    self.tabs.setTabText(i, tr(tab_i18n_key, lang_code))
+            else:
+                cname = type(widget).__name__
+                if cname in tab_name_keys:
+                    self.tabs.setTabText(i, tr(tab_name_keys[cname], lang_code))
+            if hasattr(widget, "refresh_translations"):
+                widget.refresh_translations()
+            elif hasattr(widget, "retranslate_ui"):
+                try:
+                    widget.retranslate_ui(lang_code)
+                except Exception:
+                    pass
+
+        for win in self.floating_windows:
+            if win.win_i18n_key:
+                param_key = getattr(win, "win_i18n_param_key", None)
+                if param_key:
+                    win.setWindowTitle(tr(win.win_i18n_key, lang_code).format(label=tr(param_key, lang_code)))
+                elif win.win_i18n_kwargs:
+                    win.setWindowTitle(tr(win.win_i18n_key, lang_code).format(**win.win_i18n_kwargs))
+                else:
+                    win.setWindowTitle(tr(win.win_i18n_key, lang_code))
+            elif getattr(win, "window_id", None) == "editor_rutinas_npc":
+                win.setWindowTitle(tr("rut_window_title", lang_code))
+            w = win.centralWidget()
+            if w:
+                if hasattr(w, "refresh_translations"):
+                    w.refresh_translations()
+                elif hasattr(w, "retranslate_ui"):
+                    try:
+                        w.retranslate_ui(lang_code)
+                    except Exception:
+                        pass
+
+        if hasattr(self, "ai_terminal") and self.ai_terminal and hasattr(self.ai_terminal, "refresh_translations"):
+            self.ai_terminal.refresh_translations()
 
     def _check_close_project(self) -> bool:
         if self.project:
@@ -718,7 +845,12 @@ class FoMTStudioApp(QMainWindow):
         initial_dir = self.last_rom_dir
         if not initial_dir or not os.path.isdir(initial_dir) or "Documents" in initial_dir or "Documentos" in initial_dir or "Session_" in initial_dir:
             initial_dir = get_sessions_dir()
-        path, _ = QFileDialog.getOpenFileName(self, "Abrir ROM (Crear Sesión FSP)", initial_dir, "GBA ROM (*.gba)")
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            tr("app_dlg_open_rom", self.current_lang),
+            initial_dir,
+            tr("app_filter_gba", self.current_lang),
+        )
         if not path: return
         self.last_rom_dir = os.path.dirname(path)
         self.settings.setValue("last_rom_dir", self.last_rom_dir)
@@ -730,11 +862,16 @@ class FoMTStudioApp(QMainWindow):
         initial_dir = self.last_rom_dir
         if not initial_dir or not os.path.isdir(initial_dir) or "Documents" in initial_dir or "Documentos" in initial_dir:
             initial_dir = get_default_workspace_dir()
-        path, _ = QFileDialog.getOpenFileName(self, tr("menu_new", self.current_lang), initial_dir, "GBA ROM (*.gba)")
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            tr("menu_new", self.current_lang),
+            initial_dir,
+            tr("app_filter_gba", self.current_lang),
+        )
         if not path: return
         self.last_rom_dir = os.path.dirname(path)
         self.settings.setValue("last_rom_dir", self.last_rom_dir)
-        proj_dir = QFileDialog.getExistingDirectory(self, "Selecciona Carpeta para tu Nuevo Proyecto FoMT Studio", initial_dir)
+        proj_dir = QFileDialog.getExistingDirectory(self, tr("app_dlg_select_proj_dir", self.current_lang), initial_dir)
         if not proj_dir: return
         self._start_async_load('new', path, proj_dir)
             
@@ -748,14 +885,18 @@ class FoMTStudioApp(QMainWindow):
             self, 
             tr("menu_load", self.current_lang), 
             initial_dir, 
-            "FoMT Studio Project (*.fsp *.json);;Todos los archivos (*.*)"
+            tr("app_filter_proj", self.current_lang)
         )
         if not path: return
         from Banco_de_Datos.Utilidades.rutas import resolve_project_fsp_path
         resolved = resolve_project_fsp_path(path)
         target_path = resolved or path
         if not os.path.exists(target_path):
-            QMessageBox.warning(self, tr("err_fatal", self.current_lang), f"No se pudo encontrar el archivo o sesión especificada:\n{path}")
+            QMessageBox.warning(
+                self,
+                tr("err_fatal", self.current_lang),
+                tr("app_err_proj_not_found", self.current_lang).format(path=path),
+            )
             return
         if os.path.isfile(target_path):
             self.last_rom_dir = os.path.dirname(target_path)
@@ -819,7 +960,7 @@ class FoMTStudioApp(QMainWindow):
                         if self.cat_events_item:
                             self.cat_events_item.removeRows(0, self.cat_events_item.rowCount())
                             self._populate_ui_step(2)
-                        self.status.showMessage(f"Lista de nombres {game_label} cargada correctamente.")
+                        self.status.showMessage(tr("app_event_names_loaded", self.current_lang).format(game=game_label))
         else:
             QMessageBox.critical(self, tr("err_fatal", self.current_lang), error_msg)
             self.status.showMessage(tr("msg_load_error", self.current_lang))
@@ -840,7 +981,6 @@ class FoMTStudioApp(QMainWindow):
             self._sync_open_map_viewers()
             if hasattr(self, 'magic_circle'):
                 self.magic_circle.start_animation()
-            from PyQt6.QtWidgets import QApplication
             QApplication.processEvents()
             self.project.save()
             self.status.showMessage(tr("msg_saved_proj", self.current_lang))
@@ -849,7 +989,11 @@ class FoMTStudioApp(QMainWindow):
         except Exception as e:
             if hasattr(self, 'magic_circle'):
                 self.magic_circle.stop_animation()
-            QMessageBox.critical(self, "Error", f"Error guardando: {e}")
+            QMessageBox.critical(
+                self,
+                tr("msg_error", self.current_lang),
+                tr("app_err_save_proj", self.current_lang).format(err=str(e)),
+            )
             
     def action_compile_rom(self):
         if not self.project: return
@@ -862,32 +1006,39 @@ class FoMTStudioApp(QMainWindow):
             initial_dir = get_default_workspace_dir()
             
         default_file = os.path.join(initial_dir, f"{getattr(self.project, 'name', 'Modded')}.gba")
-        dest, _ = QFileDialog.getSaveFileName(self, "Exportar ROM Compilada", default_file, "GBA ROM (*.gba)")
+        dest, _ = QFileDialog.getSaveFileName(
+            self,
+            tr("app_dlg_export_rom", self.current_lang),
+            default_file,
+            tr("app_filter_gba", self.current_lang),
+        )
         if dest:
             if not dest.lower().endswith(".gba"):
                 dest += ".gba"
             try:
                 if hasattr(self, 'magic_circle'):
                     self.magic_circle.start_animation()
-                from PyQt6.QtWidgets import QApplication
                 QApplication.processEvents()
                 actual_dest = self.project.compile_to_rom(dest)
                 final_path = actual_dest or dest
                 self.last_rom_dir = os.path.dirname(final_path)
                 self.settings.setValue("last_rom_dir", self.last_rom_dir)
-                self.status.showMessage(f"ROM parcheada y exportada a {final_path}!")
+                self.status.showMessage(tr("app_rom_exported", self.current_lang).format(path=final_path))
                 if hasattr(self, 'magic_circle'):
                     self.magic_circle.stop_animation()
             except Exception as e:
                 if hasattr(self, 'magic_circle'):
                     self.magic_circle.stop_animation()
-                QMessageBox.critical(self, "Error de Compilación", f"Ocurrió un fallo durante la exportación:\n{e}")
+                QMessageBox.critical(
+                    self,
+                    tr("app_err_compile_rom_title", self.current_lang),
+                    tr("app_err_compile_rom", self.current_lang).format(err=str(e)),
+                )
 
     def _add_tab(self, widget, title: str):
         """Añade una nueva pestaña al área de trabajo y la enfoca."""
-        # Si ya hay una pestaña con ese título, solo la enfocamos
         for i in range(self.tabs.count()):
-            if self.tabs.tabText(i) == title:
+            if self.tabs.widget(i) is widget or self.tabs.tabText(i) == title:
                 self.tabs.setCurrentIndex(i)
                 return
         idx = self.tabs.addTab(widget, title)
@@ -895,46 +1046,49 @@ class FoMTStudioApp(QMainWindow):
         self.apply_theme(self.current_theme)
 
     def _open_map_viewer(self):
-        if not self.project:
-            from PyQt6.QtWidgets import QMessageBox
-            QMessageBox.warning(self, "Visor de Mapas", "Debes cargar una ROM o Proyecto primero.")
+        if not self._require_project("tab_map_editor"):
             return
         from Nucleos_Positronicos.Nucleo_de_Mapas.visor_mapas import VisorMapas
         viewer = VisorMapas(self.project)
-        win = FloatingWindow(viewer, "Visor de Mapas", self)
+        win = FloatingWindow(viewer, tr("tab_map_editor", self.current_lang), self)
+        win.win_i18n_key = "tab_map_editor"
         self.floating_windows.append(win)
         win.show()
         self.apply_theme(self.current_theme)
 
     def _open_visor_animaciones(self):
+        if not self._require_project("menu_anim_viewer"):
+            return
         from Nucleos_Positronicos.Nucleo_de_Sprites.visor_animaciones import VisorAnimaciones
-        if not hasattr(self, 'visor_animaciones') or not self.visor_animaciones:
+        if not getattr(self, 'visor_animaciones', None):
             self.visor_animaciones = VisorAnimaciones(self)
             self.visor_animaciones.set_project(self.project)
             self.visor_animaciones.openEditorRequested.connect(self._open_anim_editor)
-            self.tabs.addTab(self.visor_animaciones, "Animaciones")
+            self.visor_animaciones.setProperty("tab_key", "animaciones")
+            self.visor_animaciones.setProperty("tab_i18n_key", "menu_anim_viewer")
+            self.tabs.addTab(self.visor_animaciones, tr("menu_anim_viewer", self.current_lang))
         
-        # Focus tab
         for i in range(self.tabs.count()):
-            if self.tabs.widget(i) == self.visor_animaciones:
+            if self.tabs.widget(i) is self.visor_animaciones:
                 self.tabs.setCurrentIndex(i)
                 break
 
     def _open_anim_editor(self, anim_name):
-        import os, csv
+        if not self._require_project("tab_tile_editor"):
+            return
+        import csv
+        from Banco_de_Datos.Utilidades.rutas import get_data_path
         from Nucleos_Positronicos.Nucleo_de_Sprites.negrozma_engine import NegrozmaEngine
-        csv_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "Banco_de_Datos", "Cilixes", "fomt", "Fomt_Animations.csv"
-        )
+        csv_path = get_data_path("fomt", "Fomt_Animations.csv")
         anim_id = None
-        with open(csv_path, 'r', encoding='utf-8') as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                if row.get("Animation_Name") == anim_name:
-                    id_str = row.get("Animation_ID")
-                    anim_id = int(id_str, 16) if id_str.startswith('0x') else int(id_str)
-                    break
+        if os.path.exists(csv_path):
+            with open(csv_path, 'r', encoding='utf-8') as f:
+                reader = csv.DictReader(f)
+                for row in reader:
+                    if row.get("Animation_Name") == anim_name:
+                        id_str = row.get("Animation_ID")
+                        anim_id = int(id_str, 16) if id_str.startswith('0x') else int(id_str)
+                        break
         if anim_id is None:
             return
             
@@ -950,21 +1104,7 @@ class FoMTStudioApp(QMainWindow):
         frame = engine.parse_frame_struct(FRAME_ARRAY_PTR, frame_idx)
         final_gfx, final_pal = engine.resolve_graphics_pointers(GFX_BASE, PAL_BASE, frame)
         
-        # Open TileEditorExtreme
-        exists = False
-        for i in range(self.tabs.count()):
-            if self.tabs.tabText(i) == tr("tab_tile_editor", self.current_lang):
-                self.tabs.setCurrentIndex(i)
-                tile_editor = self.tabs.widget(i)
-                exists = True
-                break
-        
-        if not exists:
-            from Nucleos_Positronicos.Nucleo_de_Imagenes.tile_editor_extreme import TileEditorWidget
-            tile_editor = TileEditorWidget(project=self.project)
-            tile_editor.dataPersisted.connect(self._on_tile_editor_persisted)
-            self.tabs.addTab(tile_editor, tr("tab_tile_editor", self.current_lang))
-            self.tabs.setCurrentWidget(tile_editor)
+        tile_editor = self.open_or_switch_tab("tile_editor")
             
         if tile_editor:
             self.current_editing_anim = anim_name
@@ -978,7 +1118,7 @@ class FoMTStudioApp(QMainWindow):
 
     def _on_tile_editor_persisted(self):
         if not hasattr(self, 'current_editing_anim') or not hasattr(self, 'current_editing_anim_id'): return
-        if not hasattr(self, 'visor_animaciones') or not self.visor_animaciones.current_folder: return
+        if not hasattr(self, 'visor_animaciones') or not self.visor_animaciones or not self.visor_animaciones.current_folder: return
         
         from Nucleos_Positronicos.Nucleo_de_Sprites.negrozma_engine import NegrozmaEngine
         # Instanciar el motor directo a la RAM (virtual_rom)
@@ -1001,72 +1141,53 @@ class FoMTStudioApp(QMainWindow):
         except Exception as e:
             print(f"Error en Live Reload: {e}")
 
-    def _on_action_help(self):
-        if not self.help_dialog:
-            self.help_dialog = HelpWidget(self)
-        self.help_dialog.show()
-
     def _open_anim_extractor(self):
         if not self.project or not self.project.base_rom_path:
-            QMessageBox.warning(self, "Extractor de Animaciones", "Debes cargar una ROM o Proyecto primero.")
+            QMessageBox.warning(self, tr("menu_anim_extractor", self.current_lang), tr("msg_must_load_rom", self.current_lang))
             return
             
-        out_dir = QFileDialog.getExistingDirectory(self, "Seleccionar carpeta para exportar animaciones")
+        out_dir = QFileDialog.getExistingDirectory(self, tr("app_dlg_export_anims", self.current_lang))
         if not out_dir:
             return
             
         try:
-            import sys
-            import os
-            
-            # Ensure Herramientas is in sys.path
-            herramientas_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Herramientas")
-            if herramientas_path not in sys.path:
-                sys.path.append(herramientas_path)
-                
+            from Banco_de_Datos.Utilidades.rutas import get_data_path
             from Nucleos_Positronicos.Nucleo_de_Sprites.negrozma_engine import NegrozmaEngine
-            from PyQt6.QtWidgets import QApplication
             
             self.status.showMessage(tr("msg_extracting_anim", self.current_lang))
             QApplication.processEvents() # Forzar actualización de la UI
             
             engine = NegrozmaEngine(self.project.base_rom_path)
-            csv_path = os.path.join(
-                os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                "Banco_de_Datos", "Cilixes", "fomt", "Fomt_Animations.csv"
-            )
+            csv_path = get_data_path("fomt", "Fomt_Animations.csv")
             
             engine.batch_export_all_animations(csv_path, out_dir)
             
             self.status.showMessage(tr("msg_extract_complete", self.current_lang))
-            QMessageBox.information(self, "Extractor de Animaciones", f"¡Las animaciones se han exportado correctamente a:\n{out_dir}")
+            QMessageBox.information(self, tr("menu_anim_extractor", self.current_lang), tr("msg_anims_exported", self.current_lang).format(path=out_dir))
             
         except Exception as e:
-            QMessageBox.critical(self, "Error en Extractor", f"Fallo en la extracción:\n{e}")
+            QMessageBox.critical(
+                self,
+                tr("app_err_extractor_title", self.current_lang),
+                tr("app_err_extractor", self.current_lang).format(err=str(e)),
+            )
             self.status.showMessage(tr("msg_extract_error", self.current_lang))
 
     def _on_project_loaded(self):
         self.tabs.clear()
         self.tree_model.clear()
-        self.tile_viewer = None
-        self.audio_viewer = None
-        self.sprite_viewer = None
+        self._clear_cached_editors()
         
         # Limpieza ligera sin I/O bloqueante masivo en el hilo de interfaz
                         
         if self.project:
-            self.ai_terminal.project = self.project # Actualizar nexo de IA
-            self.btn_n.setEnabled(True)
+            self.ai_terminal.project = self.project # Actualizar panel de IA
+            self._set_n_state("pendiente")
             try:
                 # La firma N_MODE se encuentra en el espacio libre del sistema (0x13AA24)
                 flag = self.project.read_rom(0x0013AA24, 6)
-                if flag == b'N_MODE':
-                    self.btn_n.setText("Ñ Activada")
-                    self.btn_n.setEnabled(False)
-                else:
-                    self.btn_n.setText("¡Instalar Ñ!")
-                    self.btn_n.setEnabled(True)
-            except:
+                self._set_n_state("activo" if flag == b'N_MODE' else "pendiente")
+            except Exception:
                 pass
                 
         proj_label = tr("explorer_proj", self.current_lang).format(name=self.project.name)
@@ -1074,7 +1195,7 @@ class FoMTStudioApp(QMainWindow):
         root = self.tree_model.invisibleRootItem()
         self.cat_npcs = QStandardItem(tr("cat_npcs", self.current_lang))
         self.cat_items = QStandardItem(tr("cat_items", self.current_lang))
-        self.cat_bulk_items = QStandardItem("Lista Maestra (Nombres/Desc)")
+        self.cat_bulk_items = QStandardItem(tr("app_cat_bulk_items", self.current_lang))
         self.cat_events_item = QStandardItem(tr("cat_events", self.current_lang))
         # self.cat_native_procs = QStandardItem("Rutinas Nativas (THUMB)")
         self.cat_maps = QStandardItem(tr("cat_maps", self.current_lang))
@@ -1093,9 +1214,9 @@ class FoMTStudioApp(QMainWindow):
             self.project.event_parser.decoration_settings = dec_cfg
             
         self._populate_ui_step(2)
-        item_bulk = QStandardItem("Items (Bulk Edit Mode)")
-        item_bulk.setData("BULK_ITEMS", Qt.ItemDataRole.UserRole + 1)
-        self.cat_bulk_items.appendRow(item_bulk)
+        self.item_bulk = QStandardItem(tr("app_item_bulk_entry", self.current_lang))
+        self.item_bulk.setData("BULK_ITEMS", Qt.ItemDataRole.UserRole + 1)
+        self.cat_bulk_items.appendRow(self.item_bulk)
         try: self.tree_view.doubleClicked.disconnect()
         except: pass
         self.tree_view.doubleClicked.connect(self._on_tree_double_click)
@@ -1108,21 +1229,21 @@ class FoMTStudioApp(QMainWindow):
         self.apply_theme(self.current_theme)
 
     def _apply_n_patch(self):
-        if not self.project or not self.project.base_rom_path:
+        if not self._require_project("patch_n") or not self.project.base_rom_path:
             return
+        lang = self.current_lang
         reply = QMessageBox.question(
             self,
-            tr("patch_n", self.current_lang),
-            "¿Desea instalar el soporte nativo para caracteres extendidos (Ñ) en la ROM?\nEsta operación actualiza las tablas de fuentes del sistema.",
+            tr("patch_n", lang),
+            tr("app_confirm_n_patch", lang),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
         )
         if reply == QMessageBox.StandardButton.Yes:
             from Banco_de_Datos.parche_n import aplicar_parche_n
             reply = QMessageBox.warning(
                 self, 
-                tr("patch_n", self.current_lang), 
-                "Advertencia de integridad: Se recomienda aplicar esta modificación sobre ROMs sin eventos repunteados previamente.\n\n"
-                "¿Desea proceder con la inyección?",
+                tr("patch_n", lang), 
+                tr("app_warn_n_patch", lang),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
             )
             if reply == QMessageBox.StandardButton.No:
@@ -1134,10 +1255,10 @@ class FoMTStudioApp(QMainWindow):
                 from PyQt6.QtWidgets import QApplication
                 QApplication.processEvents()
                 aplicar_parche_n(self.project)
-                self.btn_n.setEnabled(False)
+                self._set_n_state("activo")
                 if hasattr(self, 'magic_circle'):
                     self.magic_circle.stop_animation()
-                QMessageBox.information(self, tr("title_info", self.current_lang), "Soporte de caracteres extendidos instalado correctamente.")
+                QMessageBox.information(self, tr("title_info", lang), tr("msg_n_installed", lang))
                 
                 # Refrescar Tile Editor si está abierto
                 for i in range(self.tabs.count()):
@@ -1147,7 +1268,7 @@ class FoMTStudioApp(QMainWindow):
             except Exception as e:
                 if hasattr(self, 'magic_circle'):
                     self.magic_circle.stop_animation()
-                QMessageBox.critical(self, "Error", f"No se pudo instalar la Ñ:\n{e}")
+                QMessageBox.critical(self, tr("msg_error", lang), tr("app_err_install_n", lang).format(err=str(e)))
 
     def _populate_ui_step(self, step):
         if not self.project: return
@@ -1179,7 +1300,7 @@ class FoMTStudioApp(QMainWindow):
                 
                 # Maps
                 self.cat_maps.removeRows(0, self.cat_maps.rowCount())
-                map_label = "MAPA" if self.current_lang == "es" else "MAP"
+                map_label = tr("app_map_prefix", self.current_lang)
                 map_items = []
                 for i, m in enumerate(self.project.map_parser.maps):
                     m_name = self.project.super_lib.get_map_name_hint(m.map_id, lang=self.current_lang)
@@ -1236,6 +1357,8 @@ class FoMTStudioApp(QMainWindow):
                     self.open_event(1)
 
     def open_map_editor(self, map_id):
+        if not self._require_project("tab_map_editor"):
+            return
         map_header = self.project.map_parser.get_map_by_id(map_id)
         if map_header:
             window_id = f"map_editor_{map_id}"
@@ -1249,8 +1372,14 @@ class FoMTStudioApp(QMainWindow):
             editor.project = self.project
             editor.load_map(map_header)
             editor.openScriptRequested.connect(self.open_event)
-            float_win = FloatingWindow(editor, f"Map {map_id:03d} - Editor de Mapas", self)
+            float_win = FloatingWindow(
+                editor,
+                tr("app_map_editor_title", self.current_lang).format(id=f"{map_id:03d}"),
+                self,
+            )
             float_win.window_id = window_id
+            float_win.win_i18n_key = "app_map_editor_title"
+            float_win.win_i18n_kwargs = {"id": f"{map_id:03d}"}
             float_win.resize(1200, 800)
             self.floating_windows.append(float_win)
             float_win.show()
@@ -1268,42 +1397,62 @@ class FoMTStudioApp(QMainWindow):
         elif type == "MAP":
             self.open_map_editor(val)
         elif type == "BULK_ITEMS":
-            self.open_bulk_items("Herramientas", "Herramienta")
+            self.open_bulk_items(tr("bulk_tools", self.current_lang), "Herramienta", param_key="bulk_tools")
         elif type == "NATIVE_PROC":
             self.open_native_proc(val)
 
-    def open_bulk_items(self, label, category_filter):
-        tab_name = f"Bulk {label}"
+    def open_bulk_items(self, label, category_filter, param_key=None):
+        if not self._require_project("menu_bulk_items"):
+            return
+        lang = self.current_lang
+        tab_key = f"bulk_{category_filter}"
         # 1. Verificar si la pestaña ya está abierta
         for i in range(self.tabs.count()):
-            if self.tabs.tabText(i) == tab_name:
+            existing = self.tabs.widget(i)
+            if existing and existing.property("tab_key") == tab_key:
                 self.tabs.setCurrentIndex(i)
                 return
                 
         # 2. Crear el nuevo editor DEDICADO de ítems
         editor = ItemBulkEditorWidget(self.project, label, category_filter, self)
+        editor.setProperty("tab_key", tab_key)
+        editor.setProperty("tab_i18n_key", "app_tab_bulk")
+        if param_key:
+            editor.setProperty("tab_i18n_param_key", param_key)
+        tab_name = tr("app_tab_bulk", lang).format(label=label)
         self.tabs.addTab(editor, tab_name)
         self.tabs.setCurrentWidget(editor)
 
     def open_menu_editor(self):
         """Abre el editor de textos de sistema / interfaz."""
+        if not self._require_project("app_tab_menu"):
+            return
         for i in range(self.tabs.count()):
-            if self.tabs.tabText(i) == "Textos Interfaz":
+            w = self.tabs.widget(i)
+            if isinstance(w, MenuEditorWidget) or (w and w.property("tab_key") == "menu_editor"):
                 self.tabs.setCurrentIndex(i)
-                return
+                return w
         editor = MenuEditorWidget(self.project, self)
-        self.tabs.addTab(editor, "Textos Interfaz")
+        self.menu_editor = editor
+        editor.setProperty("tab_key", "menu_editor")
+        editor.setProperty("tab_i18n_key", "app_tab_menu")
+        self.tabs.addTab(editor, tr("app_tab_menu", self.current_lang))
         self.tabs.setCurrentWidget(editor)
+        return editor
 
     def _open_visor_metasprites(self):
+        if not self._require_project("tab_metasprites"):
+            return None
         for i in range(self.tabs.count()):
-            if self.tabs.tabText(i) == "Metasprites":
+            if self.tabs.widget(i) is self.metasprite_viewer:
                 self.tabs.setCurrentIndex(i)
                 return self.tabs.widget(i)
         if not self.metasprite_viewer:
             self.metasprite_viewer = VisorMetasprites(self)
             self.metasprite_viewer.set_project(self.project)
-        self.tabs.addTab(self.metasprite_viewer, "Metasprites")
+        self.metasprite_viewer.setProperty("tab_key", "metasprites")
+        self.metasprite_viewer.setProperty("tab_i18n_key", "tab_metasprites")
+        self.tabs.addTab(self.metasprite_viewer, tr("tab_metasprites", self.current_lang))
         self.tabs.setCurrentWidget(self.metasprite_viewer)
         return self.metasprite_viewer
 
@@ -1312,6 +1461,8 @@ class FoMTStudioApp(QMainWindow):
 
     def _open_editor_rutinas_npc(self, target_npc_id=None):
         """Abre el Editor de Rutinas Diarias de NPCs y Macromapa interactivo en ventana independiente."""
+        if not self._require_project("rut_window_title"):
+            return
         window_id = "editor_rutinas_npc"
         for win in self.floating_windows:
             if getattr(win, 'window_id', None) == window_id:
@@ -1327,8 +1478,9 @@ class FoMTStudioApp(QMainWindow):
                 return
         from Nucleos_Positronicos.Nucleo_de_Rutinas_AI.editor_rutinas_npc import EditorRutinasNPCWidget
         editor = EditorRutinasNPCWidget(self.project, self)
-        float_win = FloatingWindow(editor, tr("menu_npc_routines", self.current_lang), self)
+        float_win = FloatingWindow(editor, tr("rut_window_title", self.current_lang), self)
         float_win.window_id = window_id
+        float_win.win_i18n_key = "rut_window_title"
         float_win.resize(1400, 900)
         self.floating_windows.append(float_win)
         float_win.show()
@@ -1342,13 +1494,20 @@ class FoMTStudioApp(QMainWindow):
 
     def open_intro_editor(self):
         """Abre el editor global de textos de la introducción."""
+        if not self._require_project("app_tab_intro"):
+            return None
         for i in range(self.tabs.count()):
-            if self.tabs.tabText(i) == "Textos Intro":
+            w = self.tabs.widget(i)
+            if isinstance(w, IntroTextEditorWidget) or (w and w.property("tab_key") == "intro_editor"):
                 self.tabs.setCurrentIndex(i)
-                return
+                return w
         editor = IntroTextEditorWidget(self.project, self)
-        self.tabs.addTab(editor, "Textos Intro")
+        self.intro_editor = editor
+        editor.setProperty("tab_key", "intro_editor")
+        editor.setProperty("tab_i18n_key", "app_tab_intro")
+        self.tabs.addTab(editor, tr("app_tab_intro", self.current_lang))
         self.tabs.setCurrentWidget(editor)
+        return editor
 
     def open_event(self, event_id):
         if not getattr(self.project, 'event_parser', None):
@@ -1363,20 +1522,28 @@ class FoMTStudioApp(QMainWindow):
         self.tabs.addTab(ide, tab_name)
         self.tabs.setCurrentWidget(ide)
 
-    def open_script_offset(self, offset, tab_title=None):
-        """Abre un script descompilado desde un offset físico en una nueva pestaña."""
+    def open_script_at(self, rom_offset, title=None):
+        """Abre un script arbitrario de la ROM por desplazamiento en una pestaña IDE."""
+        if not self._require_project("tb_event_editor"):
+            return None
         if not getattr(self.project, 'event_parser', None):
             self.project.step_2_scan_events()
-        clean_off = offset & 0x01FFFFFF
-        title = tab_title or f"Script: 0x{clean_off:06X}"
+        clean_off = rom_offset & 0x01FFFFFF
+        tab_title = title or f"Script 0x{clean_off:06X}"
         for i in range(self.tabs.count()):
-            if self.tabs.tabText(i) == title:
+            if self.tabs.tabText(i) == tab_title:
                 self.tabs.setCurrentIndex(i)
-                return
+                return self.tabs.widget(i)
         ide = ScriptIDEWidget(self.project, self)
         ide.load_rom_script(clean_off)
-        self.tabs.addTab(ide, title)
+        self.tabs.addTab(ide, tab_title)
         self.tabs.setCurrentWidget(ide)
+        return ide
+
+    def open_script_offset(self, offset, tab_title=None):
+        """Abre un script descompilado desde un offset físico en una nueva pestaña."""
+        clean_off = offset & 0x01FFFFFF
+        return self.open_script_at(clean_off, title=tab_title or f"Script: 0x{clean_off:06X}")
 
     def open_npc_routine(self, npc_id):
         """Abre el Editor de Rutinas Diarias y Orquestador de Movimientos en ventana independiente."""
@@ -1416,14 +1583,16 @@ class FoMTStudioApp(QMainWindow):
         self.tabs.setCurrentWidget(viewer)
 
     def _open_tile_editor_extreme(self):
-        """Lanza el editor de tiles avanzado como un proceso independiente o ventana flotante."""
-        import subprocess
-        from Banco_de_Datos.Utilidades.rutas import get_resource_path
-        script_path = get_resource_path(os.path.join("Nucleos_Positronicos", "Nucleo_de_Imagenes", "tile_editor_extreme.py"))
+        """Abre el editor de tiles avanzado en su pestaña integrada."""
         try:
-            subprocess.Popen([sys.executable, script_path])
+            self.open_or_switch_tab("tile_editor")
         except Exception as e:
-            QMessageBox.warning(self, "Error", f"No se pudo inicializar el Editor de Tiles:\n{e}")
+            lang = self.current_lang
+            QMessageBox.warning(
+                self,
+                tr("msg_error", lang),
+                tr("app_err_tile_editor", lang).format(err=str(e)),
+            )
 
     def open_decoration_control(self):
         from Nucleos_Positronicos.Nucleo_de_Scripts.decoration_control import DecorationControlDialog
@@ -1452,6 +1621,8 @@ class FoMTStudioApp(QMainWindow):
 
     def open_script_by_ref(self, ref):
         """Busca un script por nombre o ID y lo abre."""
+        if not self._require_project("tb_event_editor"):
+            return
         event_id = None
         if ref.startswith("0x"):
             try: event_id = int(ref, 16)
@@ -1470,7 +1641,10 @@ class FoMTStudioApp(QMainWindow):
         if event_id is not None:
             self.open_event(event_id)
         else:
-            self.status.showMessage(f"No se pudo encontrar el script: {ref}", 3000)
+            self.status.showMessage(
+                tr("app_script_not_found", self.current_lang).format(ref=ref),
+                3000,
+            )
 
     def append_new_event_to_tree(self, event_id: int):
         """Agrega un evento recién creado al árbol de eventos y actualiza el contador."""
@@ -1494,8 +1668,11 @@ class FoMTStudioApp(QMainWindow):
     def open_shop_editor(self):
         """Abre el editor de tiendas nativas (ítems y precios) para FoMT y MFoMT."""
         if not self.project or not getattr(self.project, "base_rom_data", None):
-            from PyQt6.QtWidgets import QMessageBox
-            QMessageBox.warning(self, "Editor de Tiendas", "Carga primero una ROM o proyecto.")
+            QMessageBox.warning(
+                self,
+                tr("menu_shop_editor", self.current_lang),
+                tr("msg_must_load_rom", self.current_lang),
+            )
             return
         from Nucleos_Positronicos.Nucleo_de_Tiendas.editor_tiendas import ShopEditorDialog
         dlg = ShopEditorDialog(self.project, self)
@@ -1504,32 +1681,12 @@ class FoMTStudioApp(QMainWindow):
     def _close_tab(self, index):
         widget = self.tabs.widget(index)
         if widget:
-            # Detener timers de CodeEditor para prevenir crashes en Qt
             if hasattr(widget, 'editor') and hasattr(widget.editor, 'parse_timer'):
                 try:
                     widget.editor.parse_timer.stop()
                 except Exception:
                     pass
-            # Limpiar referencias cacheadas para evitar RuntimeError: deleted object
-            if getattr(self, 'metasprite_viewer', None) == widget:
-                self.metasprite_viewer = None
-            if getattr(self, 'sprite_viewer', None) == widget:
-                self.sprite_viewer = None
-            if getattr(self, 'sappy_viewer', None) == widget:
-                self.sappy_viewer = None
-            if getattr(self, 'tile_viewer', None) == widget:
-                self.tile_viewer = None
-            if getattr(self, 'intro_editor', None) == widget:
-                self.intro_editor = None
-            if getattr(self, 'npc_editor', None) == widget:
-                self.npc_editor = None
-            if getattr(self, 'item_editor', None) == widget:
-                self.item_editor = None
-            if getattr(self, 'pointer_editor', None) == widget:
-                self.pointer_editor = None
-            if getattr(self, 'menu_editor', None) == widget:
-                self.menu_editor = None
-                
+            self._release_cached_widget(widget)
             widget.deleteLater()
         self.tabs.removeTab(index)
 
@@ -1537,12 +1694,13 @@ class FoMTStudioApp(QMainWindow):
         index = self.tabs.tabBar().tabAt(position)
         if index == -1: return
         
-        menu = QMenu()
-        float_action = QAction(tr("menu_float_tab", self.current_lang), self)
+        lang = self.current_lang
+        menu = QMenu(self)
+        float_action = QAction(tr("tab_make_floating", lang), self)
         float_action.triggered.connect(lambda: self._float_tab(index))
         menu.addAction(float_action)
         
-        close_action = QAction(tr("menu_close_tab", self.current_lang), self)
+        close_action = QAction(tr("tab_close", lang), self)
         close_action.triggered.connect(lambda: self._close_tab(index))
         menu.addAction(close_action)
         
@@ -1551,12 +1709,18 @@ class FoMTStudioApp(QMainWindow):
     def _float_tab(self, index):
         widget = self.tabs.widget(index)
         title = self.tabs.tabText(index)
+        tab_i18n_key = widget.property("tab_i18n_key") if widget else None
+        tab_i18n_param_key = widget.property("tab_i18n_param_key") if widget else None
         
         # Remover del tab widget sin destruir
         self.tabs.removeTab(index)
         
         # Crear ventana flotante
         float_win = FloatingWindow(widget, title, self)
+        if tab_i18n_key:
+            float_win.win_i18n_key = tab_i18n_key
+        if tab_i18n_param_key:
+            float_win.win_i18n_param_key = tab_i18n_param_key
         float_win.show()
         self.floating_windows.append(float_win)
 
@@ -1567,7 +1731,8 @@ class FoMTStudioApp(QMainWindow):
         self._navigate_event(1)
 
     def _navigate_event(self, direction):
-        if not self.cat_events_item: return
+        if not self.cat_events_item or self.cat_events_item.rowCount() == 0:
+            return
         
         # Obtener índice seleccionado actual en el árbol
         current_index = self.tree_view.currentIndex()
@@ -1665,7 +1830,9 @@ class FoMTStudioApp(QMainWindow):
                 self.tree_view.setRowHidden(row, self.cat_events_item.index(), eid not in event_ids)
             
             self.tree_view.expand(self.cat_events_item.index())
-            self.status.showMessage(f"Filtro global activo: {len(event_ids)} resultados.")
+            self.status.showMessage(
+                tr("app_filter_active", self.current_lang).format(count=len(event_ids))
+            )
         finally:
             self.tree_view.setUpdatesEnabled(True)
 
@@ -1793,9 +1960,8 @@ class FoMTStudioApp(QMainWindow):
         val = item.data(Qt.ItemDataRole.UserRole)
         if item_type == "EVENT":
             menu = QMenu(self)
-            act_ide = menu.addAction(tr("menu_open_ide", self.current_lang))
-            act_rename = menu.addAction("Renombrar Evento..." if self.current_lang == "es" else "Rename Event...")
-            # act_theater = menu.addAction("Abrir en Teatro de Eventos (Visual)")
+            act_ide = menu.addAction(tr("app_tree_open_ide", self.current_lang))
+            act_rename = menu.addAction(tr("app_tree_rename", self.current_lang))
             chosen = menu.exec(self.tree_view.viewport().mapToGlobal(pos))
             if chosen == act_ide:
                 self.open_event(val)
@@ -1804,51 +1970,58 @@ class FoMTStudioApp(QMainWindow):
                 curr_name = ""
                 if self.project and hasattr(self.project, "super_lib"):
                     curr_name = self.project.super_lib.custom_event_names.get(str(val), "")
-                title = "Renombrar Evento" if self.current_lang == "es" else "Rename Event"
-                prompt = f"Nuevo nombre para Evento #{val}:" if self.current_lang == "es" else f"New name for Event #{val}:"
+                title = tr("app_rename_title", self.current_lang)
+                prompt = tr("app_rename_prompt", self.current_lang).format(id=val)
                 new_name, ok = QInputDialog.getText(self, title, prompt, text=curr_name)
                 if ok and new_name.strip() and self.project:
                     clean_name = new_name.strip()
                     if self.project.update_event_name_in_csv(val, clean_name):
                         item.setText(self.project.super_lib.get_baptized_name(val, "", lang=self.current_lang))
-                        self.status.showMessage(f"Evento #{val} renombrado a '{clean_name}'.")
-            # elif chosen == act_theater:
-            #     self.open_event_theater(val)
+                        self.status.showMessage(
+                            tr("app_renamed_status", self.current_lang).format(id=val, name=clean_name)
+                        )
 
     def open_event_theater(self, event_id=None):
         """Teatro de Eventos desconectado temporalmente por directiva del usuario."""
         pass
 
     def _apply_z_sorting_patch(self):
+        if not self._require_project("menu_patches"):
+            return
         from Banco_de_Datos.Parches.parche_cultivos_caminables import aplicar_parche_cultivos
+        lang = self.current_lang
         try:
             aplicar_parche_cultivos(self.project)
-            QMessageBox.information(self, "Éxito", "¡El parche de Cultivos Caminables y Z-Sorting se ha aplicado con éxito!")
+            QMessageBox.information(self, tr("msg_success", lang), tr("app_patch_crops_ok", lang))
         except Exception as e:
-            QMessageBox.critical(self, "Error", str(e))
+            QMessageBox.critical(self, tr("msg_error", lang), str(e))
 
     def _apply_stairs_patch(self):
+        if not self._require_project("menu_patches"):
+            return
         from Banco_de_Datos.Parches.parche_escaleras_minas import aplicar_parche_escaleras
+        lang = self.current_lang
         try:
             aplicar_parche_escaleras(self.project)
-            QMessageBox.information(self, "Éxito", "¡El parche Anti-Softlock de Escaleras Visibles se ha aplicado con éxito!")
+            QMessageBox.information(self, tr("msg_success", lang), tr("app_patch_stairs_ok", lang))
         except Exception as e:
-            QMessageBox.critical(self, "Error", str(e))
+            QMessageBox.critical(self, tr("msg_error", lang), str(e))
 
     def _apply_teleport_stone_patch(self):
+        if not self._require_project("menu_patches"):
+            return
         from Banco_de_Datos.Parches.parche_teleport_stone import aplicar_parche_teleport_stone
+        lang = self.current_lang
         try:
             aplicar_parche_teleport_stone(self.project)
-            QMessageBox.information(self, "Éxito", "¡El parche de la Piedra de Teletransporte (Año 1) se ha aplicado con éxito!")
+            QMessageBox.information(self, tr("msg_success", lang), tr("app_patch_teleport_ok", lang))
         except Exception as e:
-            QMessageBox.critical(self, "Error", str(e))
+            QMessageBox.critical(self, tr("msg_error", lang), str(e))
 
     def _open_memory_extend_dialog(self):
-        if not self.project:
-            QMessageBox.warning(self, tr("tab_notice", self.current_lang), tr("msg_must_load_rom", self.current_lang))
+        if not self._require_project("patch_flags_expand"):
             return
         from Nucleos_Positronicos.Nucleo_de_Scripts.memory_extend_engine import MemoryExtendDialog
         dlg = MemoryExtendDialog(self, self.project)
         dlg.exec()
-
 
